@@ -61,18 +61,22 @@ const collectionExamples = {
   "Фрагменты с обоими узлами": `FROM FRAGMENT AS f
 WHERE f CONTAINS ALL ['node-6:1', 'node-9:1']
 RETURN f LIMIT 50`,
-  "Связь внутри фрагмента": `FROM FRAGMENT AS f
+  get "Связь внутри фрагмента"() {
+    return `FROM FRAGMENT AS f
 WHERE f CONTAINS PATTERN {
-  (a {kind: 'Сервис'})-[e]->(b {kind: 'Хранилище'})
+  (a {kind: '${t("Сервис")}'})-[e]->(b {kind: '${t("Хранилище")}'})
 }
-RETURN f LIMIT 50`,
-  "Сервисы по фрагментам": `FROM FRAGMENT AS f
+RETURN f LIMIT 50`;
+  },
+  get "Сервисы по фрагментам"() {
+    return `FROM FRAGMENT AS f
 CALL {
   FROM MEMBERS(f) AS m
-  WHERE m.kind = 'Сервис'
+  WHERE m.kind = '${t("Сервис")}'
   RETURN COLLECT(m.name) AS services
 }
-RETURN f._id, services LIMIT 50`,
+RETURN f._id, services LIMIT 50`;
+  },
   "Узлы из подзапроса": `FROM NODE AS n
 WHERE n._id IN (
   FROM EDGE AS e
@@ -80,11 +84,13 @@ WHERE n._id IN (
   RETURN e._from
 )
 RETURN n LIMIT 50`,
-  "Участники по имени": `FROM FRAGMENT AS f
+  get "Участники по имени"() {
+    return `FROM FRAGMENT AS f
 WHERE ANY(name IN COLLECT {
   FROM MEMBERS(f) AS m RETURN m.name
-} WHERE name = 'Банк')
-RETURN f LIMIT 50`,
+} WHERE name = '${t("Банк")}')
+RETURN f LIMIT 50`;
+  },
   "Медленные связи": `FROM FRAGMENT AS f
 WITH f, COLLECT {
   FROM MEMBERS(f) AS m
@@ -139,26 +145,31 @@ query.onkeydown = (e) => {
   }
 };
 params.onkeydown = query.onkeydown;
-for (const [name, text] of Object.entries(examples)) {
-  if (!offline || Object.hasOwn(offline, text)) $("examples").add(new Option(name, name));
-}
-const collectionsGroup = document.createElement("optgroup");
-collectionsGroup.label = "Коллекции и подзапросы";
-for (const [name, text] of Object.entries(collectionExamples)) {
-  if (!offline || Object.hasOwn(offline, text)) collectionsGroup.append(new Option(name, name));
-}
-if (collectionsGroup.childElementCount) $("examples").append(collectionsGroup);
-if (!offline) {
-  for (const [label, templates] of [
-    ["Типы заказов · открыть в редакторе", typeExamples],
-    ["Запись · открыть в редакторе", writeExamples],
-  ]) {
-    const group = document.createElement("optgroup");
-    group.label = label;
-    for (const name of Object.keys(templates)) group.append(new Option(name, name));
-    $("examples").append(group);
+function populateExamples() {
+  const menu = $("examples");
+  menu.replaceChildren(menu.firstElementChild);
+  for (const [name, text] of Object.entries(examples)) {
+    if (!offline || Object.hasOwn(offline, text)) $("examples").add(new Option(t(name), name));
+  }
+  const collectionsGroup = document.createElement("optgroup");
+  collectionsGroup.label = t("Коллекции и подзапросы");
+  for (const [name, text] of Object.entries(collectionExamples)) {
+    if (!offline || Object.hasOwn(offline, text)) collectionsGroup.append(new Option(t(name), name));
+  }
+  if (collectionsGroup.childElementCount) $("examples").append(collectionsGroup);
+  if (!offline) {
+    for (const [label, templates] of [
+      [t("Типы заказов · открыть в редакторе"), typeExamples],
+      [t("Запись · открыть в редакторе"), writeExamples],
+    ]) {
+      const group = document.createElement("optgroup");
+      group.label = label;
+      for (const name of Object.keys(templates)) group.append(new Option(t(name), name));
+      $("examples").append(group);
+    }
   }
 }
+populateExamples();
 $("examples").onchange = (e) => {
   if (!pending) {
     const template = writeExamples[e.target.value] ?? typeExamples[e.target.value];
@@ -178,9 +189,7 @@ $("run").onclick = () => run();
 async function fetchRows(text, parameters = "") {
   if (offline) {
     if (!Object.hasOwn(offline, text))
-      throw Error(
-        "Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню.",
-      );
+      throw Error("Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню.");
     return offline[text];
   }
   if (!activeConnection) throw Error("Сначала подключитесь к MetagraphDB.");
@@ -216,8 +225,7 @@ async function run(fragmentId) {
     historyStack.push(response);
     showResult();
   } catch (e) {
-    $("error").textContent = e.message + (response ? " · Ниже показан предыдущий результат." : "");
-    $("error").hidden = false;
+    showError(e, "", response ? " · Ниже показан предыдущий результат." : "");
   } finally {
     busy(false);
     $("run").classList.remove("busy");
@@ -237,13 +245,13 @@ function labelChoices() {
     const keys = new Set();
     for (const x of graph[kind + "s"].values()) for (const k of Object.keys(props(x))) keys.add(k);
     selector.replaceChildren(
-      new Option("Авто", "auto"),
+      new Option(t("Авто"), "auto"),
       new Option("GraphID", "id"),
-      new Option("Без подписи", "none"),
+      new Option(t("Без подписи"), "none"),
     );
     for (const k of [...keys].sort()) selector.add(new Option(k, "prop:" + k));
     if (labelKeys[kind].startsWith("prop:") && !keys.has(labelKeys[kind].slice(5)))
-      selector.add(new Option(labelKeys[kind].slice(5) + " (нет в ответе)", labelKeys[kind]));
+      selector.add(new Option(labelKeys[kind].slice(5) + t(" (нет в ответе)"), labelKeys[kind]));
     selector.value = labelKeys[kind];
     selector.disabled = !graph[kind + "s"].size;
     selector.onchange = () => {
@@ -301,8 +309,7 @@ async function openFragment(id, load = false) {
     source.closed.delete(source.focus);
     showResult();
   } catch (e) {
-    $("error").textContent = e.message;
-    $("error").hidden = false;
+    showError(e);
   } finally {
     busy(false);
   }
@@ -335,37 +342,37 @@ function showResult() {
   const large = graph.truncatedAt !== undefined;
   if (large) {
     $("summary").textContent = graph.truncatedAt
-      ? "Граф по первым " + graph.truncatedAt + " строкам · все строки в таблице"
-      : "Слишком много объектов в первой строке для графа";
+      ? t("Граф по первым ") + graph.truncatedAt + t(" строкам · все строки в таблице")
+      : t("Слишком много объектов в первой строке для графа");
   }
   $("timing").textContent =
-    (offline ? "Снимок · " : "") + "Строк: " + rows.length + (offline ? "" : "  ·  " + response.ms + " мс");
+    (offline ? t("Снимок · ") : "") + t("Строк: ") + rows.length + (offline ? "" : "  ·  " + response.ms + t(" мс"));
   $("graph").disabled = !graph.all.size && !response.ids.length;
-  $("graph").title = large ? "Для просмотра графа сократите результат до 350 объектов с помощью LIMIT" : "";
+  $("graph").title = large ? t("Для просмотра графа сократите результат до 350 объектов с помощью LIMIT") : "";
   if (!large)
     $("summary").textContent = graph.all.size
-      ? `Узлы ${graph.nodes.size}   ·   Рёбра ${graph.edges.size}   ·   Фрагменты ${graph.fragments.size}`
+      ? `${t("Узлы")} ${graph.nodes.size}   ·   ${t("Рёбра")} ${graph.edges.size}   ·   ${t("Фрагменты")} ${graph.fragments.size}`
       : "";
   if (response.result.write) {
-    if (!response.objectRows && response.ids.length) $("summary").textContent = "Граф по GraphID из RETURN";
+    if (!response.objectRows && response.ids.length) $("summary").textContent = t("Граф по GraphID из RETURN");
     if (response.objectRows && !large && response.ids.length > 350)
-      $("summary").textContent += " · первые 350 GraphID";
+      $("summary").textContent += t(" · первые 350 GraphID");
     $("timing").textContent = response.result.write.serverPlan
-      ? response.ms + " мс"
-      : "Входных строк: " + response.result.write.rows + " · " + response.ms + " мс";
+      ? response.ms + t(" мс")
+      : t("Входных строк: ") + response.result.write.rows + " · " + response.ms + t(" мс");
   }
   if (rows.length === 100 && response.text.endsWith("LIMIT 100"))
-    $("summary").textContent += " · Достигнут LIMIT 100";
+    $("summary").textContent += t(" · Достигнут LIMIT 100");
   $("legend").innerHTML =
     ([...graph.nodes.values()].some((x) => x.groups.size > 1)
-      ? '<span class="shared"></span>Общий узел '
+      ? '<span class="shared"></span>' + t("Общий узел") + " "
       : "") +
     (graph.fragments.size || [...graph.all.values()].some((x) => x.fragmentId)
-      ? '<span class="own">±</span>Состав'
-      : "<i></i>Узел<b>→</b>Ребро");
+      ? '<span class="own">±</span>' + t("Состав")
+      : t("<i></i>Узел<b>→</b>Ребро"));
   if (response.loaded.size)
     $("summary").textContent +=
-      " · с раскрытиями" +
+      t(" · с раскрытиями") +
       ([...response.loaded.values()].some((rows) => rows.length === 101) ? " · LIMIT 100" : "");
   $("trail").innerHTML =
     historyStack.length < 2
@@ -373,7 +380,7 @@ function showResult() {
       : historyStack
           .map(
             (s, i) =>
-              `<button data-back="${i}" ${i === historyStack.length - 1 ? "disabled" : ""}>${esc(s.overview ? "Вся структура" : s.fragmentId || "Исходный запрос")}</button>`,
+              `<button data-back="${i}" ${i === historyStack.length - 1 ? "disabled" : ""}>${esc(s.overview ? t("Вся структура") : s.fragmentId || t("Исходный запрос"))}</button>`,
           )
           .join("›");
   $("trail").scrollLeft = $("trail").scrollWidth;
@@ -436,53 +443,53 @@ function select(id) {
         : `<p><code>${esc(id)}</code></p>`;
   const open = (id) =>
     `<button data-open="${esc(id)}" class="jump open">${glyph("fragment")} ${esc(id)} <span>↗</span></button>`;
-  let html = `<div class="aside-title">${kinds[x.kind]}${x.stub ? " · ссылка" : ""}<button aria-label="Закрыть" id="close">×</button></div>
+  let html = `<div class="aside-title">${t(kinds[x.kind])}${x.stub ? " · ссылка" : ""}<button aria-label="${t("Закрыть")}" id="close">×</button></div>
     <div class="identity"><div class="symbol" style="background:${color(x)}">${glyph(typeOf(x), 23)}</div>
     <div><h2>${esc(title(x))}</h2>${title(x) !== x.id ? "<code>" + esc(x.id) + "</code>" : ""}</div></div>`;
   const box = graph.scene?.boxes.get(id);
   if (box?.fragment && x.kind !== "fragment") {
-    html += `<button class="jump open" data-toggle="${esc(id)}">${box.expanded ? "Свернуть" : "Раскрыть"} ${x.kind === "edge" ? "метаребро" : "метавершину"} <span>${box.expanded ? "−" : "+"}</span></button>`;
+    html += `<button class="jump open" data-toggle="${esc(id)}">${box.expanded ? t("Свернуть") : t("Раскрыть")} ${x.kind === "edge" ? t("метаребро") : t("метавершину")} <span>${box.expanded ? "−" : "+"}</span></button>`;
   }
   if (x.kind === "edge") {
     html +=
-      '<h3>Концы ребра</h3><div class="direction">' + jump(x.fromId) + " → " + jump(x.toId) + "</div>";
-    if (x.exits?.length) html += "<h3>Выходит из</h3>" + x.exits.map(chip).join("");
-    if (x.enters?.length) html += "<h3>Входит в</h3>" + x.enters.map(chip).join("");
+      '<h3>' + t("Концы ребра") + '</h3><div class="direction">' + jump(x.fromId) + " → " + jump(x.toId) + "</div>";
+    if (x.exits?.length) html += t("<h3>Выходит из</h3>") + x.exits.map(chip).join("");
+    if (x.enters?.length) html += t("<h3>Входит в</h3>") + x.enters.map(chip).join("");
   }
   if (x.kind === "fragment") {
-    if (x.ownerId) html += "<h3>Владелец</h3>" + jump(x.ownerId);
-    if (x.depths.size) html += fields({ Глубина: [...x.depths].join(", ") });
-    if (x.parents.size) html += "<h3>Родительские фрагменты</h3>" + [...x.parents].map(jump).join("");
+    if (x.ownerId) html += t("<h3>Владелец</h3>") + jump(x.ownerId);
+    if (x.depths.size) html += fields({ [t("Глубина")]: [...x.depths].join(", ") });
+    if (x.parents.size) html += t("<h3>Родительские фрагменты</h3>") + [...x.parents].map(jump).join("");
     const children = [...graph.fragments.values()].filter((f) => f.parents.has(id));
-    if (children.length) html += "<h3>Вложенные фрагменты</h3>" + children.map((f) => jump(f.id)).join("");
+    if (children.length) html += t("<h3>Вложенные фрагменты</h3>") + children.map((f) => jump(f.id)).join("");
     if (x.crossings?.length)
-      html += "<h3>Внешние связи · " + x.crossings.length + "</h3>" + x.crossings.map(jump).join("");
+      html += t("<h3>Внешние связи · ") + x.crossings.length + "</h3>" + x.crossings.map(jump).join("");
     if (x.members.size)
-      html += "<h3>Участники в ответе · " + x.members.size + "</h3>" + [...x.members].map(jump).join("");
+      html += t("<h3>Участники в ответе · ") + x.members.size + "</h3>" + [...x.members].map(jump).join("");
     if (!graph.complete && !response.loaded.has(id) && response.text !== membersQuery(id))
-      html += `<button class="jump open" data-load="${esc(id)}">Загрузить состав здесь</button>`;
+      html += `<button class="jump open" data-load="${esc(id)}">${t("Загрузить состав здесь")}</button>`;
     if (response.text !== membersQuery(id))
-      html += `<button class="jump" data-inspect="${esc(id)}">Только состав ↗</button>`;
+      html += `<button class="jump" data-inspect="${esc(id)}">${t("Только состав")} ↗</button>`;
   } else {
     html +=
-      "<h3>Свойства</h3>" +
+      t("<h3>Свойства</h3>") +
       (Object.keys(props(x)).length
         ? fields(props(x))
-        : "<p>" + (x.stub ? "В ответе есть только ссылка." : "Нет свойств") + "</p>");
+        : "<p>" + (x.stub ? t("В ответе есть только ссылка.") : t("Нет свойств")) + "</p>");
     if (x.fragmentId)
       html +=
-        "<h3>Собственный фрагмент</h3>" +
+        t("<h3>Собственный фрагмент</h3>") +
         (graph.fragments.has(x.fragmentId) ? chip(x.fragmentId) : open(x.fragmentId));
     if (x.groups.size) {
-      html += x.kind === "edge" ? "<h3>Само ребро входит в</h3>" : "<h3>Входит в состав</h3>";
+      html += x.kind === "edge" ? t("<h3>Само ребро входит в</h3>") : t("<h3>Входит в состав</h3>");
       html += [...x.groups].map(chip).join("");
     } else if (x.kind === "edge" && graph.complete) {
-      html += "<p>Само ребро не входит в состав фрагментов.</p>";
+      html += t("<p>Само ребро не входит в состав фрагментов.</p>");
     }
     if (x.kind === "node") {
       const adjacent = [...graph.edges.values()].filter((e) => e.fromId === id || e.toId === id);
       if (adjacent.length)
-        html += "<h3>Рёбра · " + adjacent.length + "</h3>" + adjacent.map((e) => jump(e.id)).join("");
+        html += t("<h3>Рёбра · ") + adjacent.length + "</h3>" + adjacent.map((e) => jump(e.id)).join("");
     }
   }
   panel.innerHTML = html;
@@ -501,11 +508,11 @@ $("details").onclick = (e) => {
 function cell(v) {
   if (v.list) {
     const items = v.list.values || [];
-    return `<details><summary>Список · ${items.length}</summary>${items.map(cell).join(", ")}</details>`;
+    return `<details><summary>${t("Список")} · ${items.length}</summary>${items.map(cell).join(", ")}</details>`;
   }
   const obj = v.node || v.edge || v.fragment || v.path || v.properties;
   if (!obj) return esc(scalar(v) ?? "NULL");
-  const label = obj.id || (v.path ? "Путь · " + (obj.edgeIds?.length || 0) : "Свойства");
+  const label = obj.id || (v.path ? t("Путь · ") + (obj.edgeIds?.length || 0) : t("Свойства"));
   const data = v.properties ? props(v) : obj.properties ? { ...obj, properties: props(obj) } : obj;
   return `<details><summary>${esc(label)}</summary>${esc(JSON.stringify(data, null, 2))}</details>`;
 }
@@ -513,7 +520,7 @@ function renderTable() {
   const grid = $("grid"),
     { rows, explanation } = response.result;
   if (response.result.write && !rows.columns?.length) {
-    grid.innerHTML = "<p>Запись выполнена без RETURN. Для просмотра данных выполните запрос чтения.</p>";
+    grid.innerHTML = t("<p>Запись выполнена без RETURN. Для просмотра данных выполните запрос чтения.</p>");
     return;
   }
   if (explanation) {
@@ -525,12 +532,12 @@ function renderTable() {
     (rows.columns || []).map((c) => "<th>" + esc(c) + "</th>").join("") +
     "</tr></thead><tbody></tbody></table>";
   if (!rows.rows?.length) {
-    grid.insertAdjacentHTML("beforeend", "<p>Нет строк</p>");
+    grid.insertAdjacentHTML("beforeend", t("<p>Нет строк</p>"));
     return;
   }
   let offset = 0;
   const more = document.createElement("button");
-  more.textContent = "Показать ещё";
+  more.textContent = t("Показать ещё");
   grid.append(more);
   more.onclick = () => {
     const batch = rows.rows.slice(offset, offset + 100);
@@ -561,18 +568,34 @@ const connection = $("connection");
 const connected = () => !!(offline || activeConnection);
 function busy(value) {
   pending = value;
+  $("language").disabled = pending;
   connection.disabled = $("connect").disabled = $("loginButton").disabled = pending;
   readOnly.disabled = pending || forceReadOnly;
   $("run").disabled = $("examples").disabled = pending || !connected();
 }
-function statusMessage(state, text, heading, hint) {
+let currentError;
+function showError(error, prefix = "", suffix = "") {
+  const message = error.message;
+  currentError = () => {
+    $("error").textContent = t(prefix) + gatewayMessage(message) + t(suffix);
+  };
+  currentError();
+  $("error").hidden = false;
+}
+
+let currentStatus;
+function statusMessage(state, text, heading, hint, target = "") {
+  currentStatus = () => {
+    $("mode").textContent = t(text);
+    $("emptyTitle").textContent = t(heading) + target;
+    $("emptyHint").textContent = gatewayMessage(hint);
+  };
+  currentStatus();
   $("mode").dataset.state = state;
   $("mode").title = "";
-  $("mode").textContent = text;
-  $("emptyTitle").textContent = heading;
-  $("emptyHint").textContent = hint;
 }
 function clearResults() {
+  currentError = undefined;
   response = graph = selected = positions = bounds = drag = undefined;
   historyStack = [];
   reportWrite();
@@ -622,9 +645,7 @@ async function request(path, target, text, json = false) {
   try {
     result = await res.json();
   } catch {
-    throw Error(
-      "Не удалось получить ответ сервера. Если выполнялась запись, проверьте данные перед повтором.",
-    );
+    throw Error("Не удалось получить ответ сервера. Если выполнялась запись, проверьте данные перед повтором.");
   }
   const write = res.headers.get("X-MDB-Write");
   if (write) result.write = JSON.parse(write);
@@ -646,14 +667,15 @@ async function connect() {
     statusMessage(
       "ok",
       "MDB " + info.queryLanguageVersion,
-      "Подключено к " + target,
+      "Подключено к ",
       "Выполните запрос или выберите пример в меню.",
+      target,
     );
     $("mode").title = "MetagraphDB API v" + info.apiVersion;
-    $("connect").textContent = "Переподключить";
+    $("connect").textContent = t("Переподключить");
   } catch (error) {
     statusMessage("failed", "Нет связи", "Не удалось подключиться", error.message);
-    $("connect").textContent = "Повторить";
+    $("connect").textContent = t("Повторить");
   } finally {
     busy(false);
   }
@@ -662,7 +684,7 @@ function editConnection() {
   loadAccess();
   activeConnection = "";
   clearResults();
-  $("connect").textContent = "Подключиться";
+  $("connect").textContent = t("Подключиться");
   statusMessage(
     "idle",
     "Адрес изменён",
@@ -674,7 +696,7 @@ function editConnection() {
 function clearIdentity() {
   authContext = undefined;
   $("loginForm").reset();
-  $("loginButton").textContent = "Вход";
+  $("loginButton").textContent = t("Вход");
   editConnection();
 }
 connection.oninput = clearIdentity;
@@ -692,7 +714,7 @@ $("loginDialog").onclose = () => { $("loginSecret").value = ""; };
 $("loginForm").onsubmit = async (event) => {
   event.preventDefault();
   if (!window.isSecureContext) {
-    $("loginHost").textContent = "Откройте Workspace по HTTPS или на localhost";
+    $("loginHost").textContent = t("Откройте Workspace по HTTPS или на localhost");
     return;
   }
   const target = connection.value.trim();
@@ -709,18 +731,42 @@ $("loginForm").onsubmit = async (event) => {
   await connect();
   if (!activeConnection) {
     authContext = undefined;
-    $("loginButton").textContent = "Вход";
+    $("loginButton").textContent = t("Вход");
   }
 };
 $("connectionForm").onsubmit = (e) => {
   e.preventDefault();
   connect();
 };
+// Repaint the current snapshot. Never reconnect, rerun a statement or touch the editor.
+$("language").onchange = (event) => {
+  language = event.target.value;
+  try { localStorage.setItem("mdb.language", language); } catch {}
+  const url = new URL(location.href);
+  url.searchParams.set("lang", language);
+  try { history.replaceState(null, "", url); } catch {}
+  localizePage();
+  populateExamples();
+  updateParamsButton();
+  accessHint();
+  currentStatus?.();
+  if (!$("error").hidden) currentError?.();
+  if (offline) $("mode").textContent = t("Демо · снимок");
+  if (!authContext) $("loginButton").textContent = t("Вход");
+  $("connect").textContent = activeConnection ? t("Переподключить")
+    : $("mode").dataset.state === "failed" ? t("Повторить") : t("Подключиться");
+  if (response) {
+    const table = !$("grid").hidden;
+    showResult();
+    if (table) tab(false);
+  }
+};
+
 async function start() {
   clearResults();
   editor(offline ? overviewQuery : examples["Узлы и рёбра"]);
   if (offline) {
-    $("mode").textContent = "Демо · снимок";
+    $("mode").textContent = t("Демо · снимок");
     return run();
   }
   busy(true);

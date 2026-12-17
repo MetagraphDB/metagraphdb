@@ -1,6 +1,6 @@
 # Группировка, подсчёт и устранение повторов
 
-[Справочник MDB Query](query.md) · [GROUP BY](#group-by) · [HAVING](#having) · [DISTINCT](#distinct) · [COUNT](#count) · [SUM и AVG](#sum-и-avg) · [MIN и MAX](#min-и-max) · [COLLECT](#collect) · [COUNT по шаблону](#count-в-фигурных-скобках)
+[Справочник MDB Query](query.md) · [GROUP BY](#group-by) · [HAVING](#having) · [DISTINCT](#distinct) · [COUNT](#count) · [SUM и AVG](#sum-и-avg) · [MIN и MAX](#min-и-max) · [COLLECT](#collect) · [COUNT по шаблону](#count-в-фигурных-скобках) · [English](query-aggregation.en.md)
 
 Агрегат вычисляет одно значение на группу входных строк. Для подсчёта по всему входу опустите `GROUP BY`. В `RETURN` агрегированный результат становится ответом. В `WITH` каждая группа даёт строку следующему этапу.
 

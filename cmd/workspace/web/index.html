@@ -4,11 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>MetagraphDB Workspace</title>
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <dialog id="loginDialog" aria-labelledby="loginTitle">
       <form id="loginForm">
+        <img class="logo" src="mark.svg" width="36" height="36" alt="" />
         <strong id="loginTitle">Вход в MetagraphDB</strong>
         <span id="loginHost"></span>
         <label class="tlsChoice"><input id="loginTLS" type="checkbox" checked /> TLS между Workspace и базой</label>
@@ -24,14 +26,7 @@
       </form>
     </dialog>
     <header>
-      <svg class="logo" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.8">
-        <path d="M6 25V11L18 4l12 7v14l-12 7zM6 11l12 7 12-7M18 18v14" />
-        <g fill="currentColor">
-          <circle cx="6" cy="11" r="2.7" />
-          <circle cx="30" cy="11" r="2.7" />
-          <circle cx="18" cy="18" r="2.7" />
-        </g>
-      </svg>
+      <img class="logo" src="mark.svg" width="32" height="32" alt="" />
       <strong>MetagraphDB <span>Workspace</span></strong>
       <form id="connectionForm" hidden>
         <label for="connection">gRPC</label>
@@ -57,6 +52,10 @@
           <option value="" disabled selected>Примеры запросов</option>
         </select></label
       >
+      <select id="language" aria-label="Язык / Language" title="Язык / Language">
+        <option value="ru" lang="ru" aria-label="Русский">RU</option>
+        <option value="en" lang="en" aria-label="English">EN</option>
+      </select>
     </header>
     <main>
       <section class="editor">
@@ -131,12 +130,13 @@
         </div>
         <div id="grid" hidden></div>
         <div id="empty">
-          <span data-icon="network"></span>
+          <img src="mark.svg" width="48" height="48" alt="" />
           <strong id="emptyTitle">Подключение к MetagraphDB</strong>
           <span id="emptyHint">Проверяем доступность сервера</span>
         </div>
       </section>
     </main>
+    <script src="i18n.js"></script>
     <script src="model.js"></script>
     <script src="graph.js"></script>
     <script src="containers.js"></script>

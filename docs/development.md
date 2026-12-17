@@ -1,6 +1,6 @@
 # Разработка и проверка
 
-[Содержание](README.md)
+[Содержание](README.md) · [English](development.en.md)
 
 Для сервера и Workspace используйте Go из [go.mod](../go.mod). Для тестов модели визуализации нужен Node.js с поддержкой `node:test`.
 

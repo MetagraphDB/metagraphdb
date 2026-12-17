@@ -1,5 +1,7 @@
 # Домены и ролевой доступ в MetagraphDB
 
+[English](domain-rbac.en.md)
+
 **Спецификация** · [Файловые правила](domain-rules.md) · [План реализации и приёмка](domain-rbac-plan.md) · [Документация](README.md)
 
 RBAC включается через [переменные окружения или YAML](domain-rules.md). Все команды передаются по одной через [Query](grpc.md#защищённые-вызовы). Домен выбирается в метаданных каждого RPC.
@@ -167,7 +169,7 @@ CREATE ROLE crm_reader;
 CREATE TYPE mdm.Person ON NODE EXPLICIT (name string, phone string);
 CREATE POLICY mdm.crm_person ON TYPE mdm.Person
     ALLOW READ, READ (name, phone), EXPAND;
-GRANT USAGE ON TYPE mdm.Person TO crm_reader;
+GRANT USAGE ON TYPE mdm.Person IN DOMAIN crm TO crm_reader;
 ```
 
 После загрузки примера V и P имеют тип `mdm.Person`. Владелец публикует только V. Параметр `$vasya` содержит GraphID мастер-узла.

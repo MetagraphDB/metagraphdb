@@ -1,6 +1,6 @@
 # WRITE — выборка целей, создание по ключу и изменение связей
 
-[Справочник MDB Query](query.md) · [Блок WRITE, ссылки, SET и пакеты](write.md) · [Типы узлов и рёбер](query-types.md) · [Каталог](query-catalog.md)
+[Справочник MDB Query](query.md) · [Блок WRITE, ссылки, SET и пакеты](write.md) · [Типы узлов и рёбер](query-types.md) · [Каталог](query-catalog.md) · [English](query-writes.en.md)
 
 | Задача | Оператор | Что определяет цель |
 |---|---|---|

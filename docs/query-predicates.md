@@ -1,6 +1,6 @@
 # Предикаты MDB Query
 
-[Справочник MDB Query](query.md) · [Выражения](query-expressions.md) · [Типы значений](attribute-types.md)
+[Справочник MDB Query](query.md) · [Выражения](query-expressions.md) · [Типы значений](attribute-types.md) · [English](query-predicates.en.md)
 
 **Предикат** — условие для одной строки. В `WHERE` и `HAVING` остаются только строки, на которых условие истинно. В `CASE WHEN` истинность выбирает ветвь. В ограничении `CHECK` запись отклоняется только при явной лжи. Поэтому для обязательного свойства нужен ещё и `NOT NULL`.
 

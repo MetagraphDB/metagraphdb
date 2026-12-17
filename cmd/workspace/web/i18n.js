@@ -1,0 +1,265 @@
+// Russian is the source locale. Keep query results, credentials and editor input verbatim.
+const english = {
+  "Вся структура": "Full graph",
+  "Группы узлов": "Node groups",
+  "Соседи участников": "Neighbors of members",
+  "Свойства в базе": "Database properties",
+  "Объявленные типы": "Declared types",
+  "Профиль запроса": "Query profile",
+  "Состав фрагмента": "Fragment members",
+  "Узлы и рёбра": "Nodes and edges",
+  "Общий участник": "Shared member",
+  "Свойства узлов": "Node properties",
+  "Смешанный результат": "Mixed results",
+  "1. Объявить явный тип": "1. Declare an explicit type",
+  "2. Объявить вычисляемый тип": "2. Declare a computed type",
+  "3. Создать заказ": "3. Create an order",
+  "4. Показать типы заказов": "4. Show order types",
+  "5. Отобрать крупные заказы": "5. Find large orders",
+  "Назначить тип после создания": "Assign a type after creation",
+  "Фрагменты с обоими узлами": "Fragments with both nodes",
+  "Связь внутри фрагмента": "Edge inside a fragment",
+  "Сервис": "Service",
+  "Хранилище": "Storage",
+  "Сервисы по фрагментам": "Services by fragment",
+  "Узлы из подзапроса": "Nodes from a subquery",
+  "Участники по имени": "Members by name",
+  "Банк": "Bank",
+  "Медленные связи": "Slow edges",
+  "Узел": "Node",
+  "Ребро": "Edge",
+  "Фрагмент": "Fragment",
+  "Коллекции и подзапросы": "Collections and subqueries",
+  "Типы заказов · открыть в редакторе": "Order types · open in editor",
+  "Запись · открыть в редакторе": "Writes · open in editor",
+  "Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню.": "Run go run ./cmd/workspace to execute custom queries. This snapshot supports the examples in the menu.",
+  "Сначала подключитесь к MetagraphDB.": "Connect to MetagraphDB first.",
+  " · Ниже показан предыдущий результат.": " · Previous result shown below.",
+  "Авто": "Auto",
+  "Без подписи": "No label",
+  " (нет в ответе)": " (missing from result)",
+  "Граф по первым ": "Graph based on the first ",
+  " строкам · все строки в таблице": " rows · all rows in the table",
+  "Слишком много объектов в первой строке для графа": "The first row contains too many objects to display as a graph.",
+  "Снимок · ": "Snapshot · ",
+  "Строк: ": "Rows: ",
+  " мс": " ms",
+  "Для просмотра графа сократите результат до 350 объектов с помощью LIMIT": "Use LIMIT to reduce the result to 350 objects for the graph view.",
+  "Граф по GraphID из RETURN": "Graph from GraphIDs in RETURN",
+  " · первые 350 GraphID": " · first 350 GraphIDs",
+  "Входных строк: ": "Input rows: ",
+  " · Достигнут LIMIT 100": " · LIMIT 100 reached",
+  "<i></i>Узел<b>→</b>Ребро": "<i></i>Node<b>→</b>Edge",
+  " · с раскрытиями": " · including expanded fragments",
+  "Исходный запрос": "Original query",
+  " · ссылка": " · reference",
+  "Закрыть": "Close",
+  "Свернуть": "Collapse",
+  "Раскрыть": "Expand",
+  "метаребро": "metaedge",
+  "метавершину": "metanode",
+  "<h3>Выходит из</h3>": "<h3>Leaves</h3>",
+  "<h3>Входит в</h3>": "<h3>Enters</h3>",
+  "<h3>Владелец</h3>": "<h3>Owner</h3>",
+  "<h3>Родительские фрагменты</h3>": "<h3>Parent fragments</h3>",
+  "<h3>Вложенные фрагменты</h3>": "<h3>Nested fragments</h3>",
+  "<h3>Внешние связи · ": "<h3>External edges · ",
+  "<h3>Участники в ответе · ": "<h3>Members in result · ",
+  "<h3>Свойства</h3>": "<h3>Properties</h3>",
+  "В ответе есть только ссылка.": "The result only includes a reference.",
+  "Нет свойств": "No properties",
+  "<h3>Собственный фрагмент</h3>": "<h3>Owned fragment</h3>",
+  "<h3>Само ребро входит в</h3>": "<h3>Edge belongs to</h3>",
+  "<h3>Входит в состав</h3>": "<h3>Member of</h3>",
+  "<p>Само ребро не входит в состав фрагментов.</p>": "<p>This edge belongs to no fragments.</p>",
+  "<h3>Рёбра · ": "<h3>Edges · ",
+  "Путь · ": "Path · ",
+  "Свойства": "Properties",
+  "<p>Запись выполнена без RETURN. Для просмотра данных выполните запрос чтения.</p>": "<p>Write completed without RETURN. Run a read query to view the data.</p>",
+  "<p>Нет строк</p>": "<p>No rows</p>",
+  "Показать ещё": "Show more",
+  "Нет связи": "Offline",
+  "Workspace недоступен": "Workspace unavailable",
+  "Проверьте запуск сервиса.": "Check that Workspace is running.",
+  "Нет связи с Workspace. Если выполнялась запись, проверьте данные перед повтором.": "Lost connection to Workspace. If a write was in progress, verify the data before retrying.",
+  "Сервер недоступен": "Server unavailable",
+  "Проверьте адрес и повторите подключение.": "Check the address and reconnect.",
+  "Не удалось получить ответ сервера. Если выполнялась запись, проверьте данные перед повтором.": "Could not read the server response. If a write was in progress, verify the data before retrying.",
+  "Проверка…": "Checking…",
+  "Подключение к MetagraphDB": "Connecting to MetagraphDB",
+  "Запрашиваем версию сервера": "Checking server version",
+  "Укажите адрес в формате host:port или grpc://host:port.": "Enter an address in host:port or grpc://host:port format.",
+  "Подключено к ": "Connected to ",
+  "Выполните запрос или выберите пример в меню.": "Run a query or choose an example from the menu.",
+  "Переподключить": "Reconnect",
+  "Не удалось подключиться": "Connection failed",
+  "Повторить": "Retry",
+  "Подключиться": "Connect",
+  "Адрес изменён": "Address changed",
+  "Подключитесь к MetagraphDB": "Connect to MetagraphDB",
+  "Введите адрес сервера и нажмите «Подключиться».": "Enter the server address and click Connect.",
+  "Вход": "Sign in",
+  "Откройте Workspace по HTTPS или на localhost": "Open Workspace over HTTPS or on localhost",
+  "Демо · снимок": "Demo · snapshot",
+  "Не удалось загрузить настройки Workspace": "Could not load Workspace settings",
+  "Настройки Workspace недоступны": "Workspace settings unavailable",
+  "Создать узел": "Create a node",
+  "Создать маршрут": "Create a route",
+  "Москва": "Moscow",
+  "Казань": "Kazan",
+  "Маршрут": "Route",
+  "Создать пакет узлов": "Create a batch of nodes",
+  "Самара": "Samara",
+  "Уфа": "Ufa",
+  "Обновить атрибут": "Update an attribute",
+  "Новое имя": "New name",
+  "Создать фрагмент": "Create a fragment",
+  "Запись запрещена при запуске Workspace": "Workspace started in read-only mode",
+  "Действует для этого адреса в текущей вкладке": "Applies to this address in the current tab",
+  "Параметры •": "Parameters •",
+  "Параметры": "Parameters",
+  "Ожидается объект JSON.": "Expected a JSON object.",
+  "Проверьте параметры. ": "Check the parameters. ",
+  "Создание узлов": "Create nodes",
+  "Создание рёбер": "Create edges",
+  "Создание фрагментов": "Create fragments",
+  "Установка атрибутов": "Set attributes",
+  "Снятие атрибутов": "Remove attributes",
+  "Добавление в состав": "Add members",
+  "Исключение из состава": "Remove members",
+  "Назначение типов": "Assign types",
+  "Снятие типов": "Remove types",
+  "Проверка типов": "Check types",
+  "Удаление объектов": "Delete objects",
+  "Выбор целей записи": "Select write targets",
+  "Поиск или создание узлов": "Find or create nodes",
+  "Поиск или создание рёбер": "Find or create edges",
+  "Изменение концов рёбер": "Rewire edges",
+  "Копирование объектов": "Copy objects",
+  "✓ Запрос записи выполнен": "✓ Write query completed",
+  "✓ Запись выполнена": "✓ Write completed",
+  "Пакет пуст · изменений нет": "Empty batch · no changes",
+  "Операций по плану · ": "Planned operations · ",
+  "План учитывает входные строки и явные списки участников. Число совпадений MATCH, пропуски по IF и каскадные изменения в нём не отражены.": "The plan counts input rows and explicit member lists. It excludes MATCH counts, operations skipped by IF and cascading changes.",
+  "Объекты по возвращённым GraphID не найдены.": "No objects found for the returned GraphIDs.",
+  "Запись выполнена. Не удалось открыть граф. ": "Write completed. Could not open the graph. ",
+  "Метаребро": "Metaedge",
+  "Метавершина": "Metanode",
+  "Пусто": "Empty",
+  "Состав не загружен": "Members not loaded",
+  "Состав в инспекторе": "See members in the inspector",
+  "Вход в MetagraphDB": "Sign in to MetagraphDB",
+  "TLS между Workspace и базой": "Use TLS between Workspace and the database",
+  "Без TLS пароль и данные передаются открыто. Используйте этот режим только в доверенной сети.": "Without TLS, passwords and data travel in plain text. Only use this mode on a trusted network.",
+  "Домен": "Domain",
+  "По умолчанию": "Default",
+  "Пользователь": "Username",
+  "Пароль": "Password",
+  "Выйти": "Sign out",
+  "Отмена": "Cancel",
+  "Войти": "Sign in",
+  "Строка подключения": "Connection string",
+  "host:port или grpc://host:port": "host:port or grpc://host:port",
+  "Только чтение": "Read-only",
+  "Примеры запросов": "Query examples",
+  "Запрос MDB": "MDB query",
+  "Подсказки MDB": "MDB suggestions",
+  "Параметры · JSON": "Parameters · JSON",
+  "Выполнить": "Run",
+  "Дополнить ключевое слово": "Complete keyword",
+  "Ctrl + Пробел": "Ctrl + Space",
+  "Граф": "Graph",
+  "Таблица": "Table",
+  "Раскрыть всё": "Expand all",
+  "Подписи": "Labels",
+  "Узлы": "Nodes",
+  "Подпись узлов": "Node label",
+  "Рёбра": "Edges",
+  "Подпись рёбер": "Edge label",
+  "Авто выбирает name, затем title и GraphID. Если выбранного свойства нет, виден GraphID.": "Auto tries name, title, then GraphID. If the selected property is missing, the label defaults to GraphID.",
+  "Метаграф": "Metagraph",
+  "Уменьшить": "Zoom out",
+  "Увеличить": "Zoom in",
+  "Вписать граф": "Fit graph",
+  "Проверяем доступность сервера": "Checking server availability",
+  "Пути": "Paths",
+  "Вложенность": "Nesting",
+  "Фрагменты": "Fragments",
+  "Открыть": "Open",
+  "Входит в": "Belongs to",
+  "Глубина": "Depth",
+  "Список": "List",
+  "Общий узел": "Shared node",
+  "Состав": "Membership",
+  "Концы ребра": "Endpoints",
+  "Загрузить состав здесь": "Load members here",
+  "Только состав": "View members only",
+  "Укажите адрес MetagraphDB в формате host:port или grpc://host:port без пароля и пути": "Enter a MetagraphDB address in host:port or grpc://host:port format without a password or path.",
+  "Некорректный режим подключения": "Invalid connection mode",
+  "Превышен допустимый размер HTTP-запроса": "HTTP request size limit exceeded",
+  "Некорректные параметры JSON. ": "Invalid JSON parameters. ",
+  "Для управления доступом войдите в базу": "Sign in to the database to manage access.",
+  "Включён режим «Только чтение». Запрос не отправлен в базу.": "Read-only mode is on. The query was not sent to the database.",
+  "Включён режим «Только чтение».": "Read-only mode is on.",
+  "Откройте Workspace": "Open Workspace",
+  "Некорректный режим TLS": "Invalid TLS mode",
+  "Не удалось подтвердить результат записи. Проверьте данные перед повтором. ": "Could not confirm the write. Verify the data before retrying. ",
+  "Проверьте пользователя и пароль": "Check your username and password",
+  "Нет доступа": "Access denied",
+  "MetagraphDB недоступна по адресу ": "MetagraphDB is unavailable at ",
+  ". Проверьте адрес, порт и запуск сервера.": ". Check the address and port and verify that the server is running.",
+  "Истекло время ожидания ответа от ": "Timed out waiting for ",
+  "Откройте адрес сервиса Workspace": "Open the Workspace service URL"
+};
+
+let language = new URLSearchParams(location.search).get("lang");
+if (language !== "en" && language !== "ru") {
+  language = "ru";
+  try {
+    if (localStorage.getItem("mdb.language") === "en") language = "en";
+  } catch {}
+}
+function t(key) {
+  return language === "en" && Object.hasOwn(english, key) ? english[key] : key;
+}
+
+function gatewayMessage(message) {
+  if (language === "ru" || Object.hasOwn(english, message)) return t(message);
+  const params = "Проверьте параметры. ";
+  if (message.startsWith(params)) return t(params) + t(message.slice(params.length));
+  for (const prefix of [
+    "Некорректные параметры JSON. ",
+    "Не удалось подтвердить результат записи. Проверьте данные перед повтором. ",
+    "Истекло время ожидания ответа от ",
+    "MetagraphDB недоступна по адресу ",
+  ]) {
+    if (!message.startsWith(prefix)) continue;
+    const suffix = ". Проверьте адрес, порт и запуск сервера.";
+    const detail = message.slice(prefix.length);
+    return t(prefix) + (detail.endsWith(suffix) ? detail.slice(0, -suffix.length) + t(suffix) : detail);
+  }
+  return message;
+}
+
+const staticLabels = [];
+const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (walker.nextNode()) {
+  const node = walker.currentNode;
+  const raw = node.data;
+  const key = raw.trim().replace(/\s+/g, " ");
+  if (Object.hasOwn(english, key)) {
+    staticLabels.push(() => { node.data = raw.replace(raw.trim(), t(key)); });
+  }
+}
+for (const el of document.querySelectorAll("[title], [aria-label], [placeholder]")) {
+  for (const attr of ["title", "aria-label", "placeholder"]) {
+    const key = el.getAttribute(attr);
+    if (key && Object.hasOwn(english, key)) staticLabels.push(() => el.setAttribute(attr, t(key)));
+  }
+}
+function localizePage() {
+  document.documentElement.lang = language;
+  document.getElementById("language").value = language;
+  for (const render of staticLabels) render();
+}
+localizePage();

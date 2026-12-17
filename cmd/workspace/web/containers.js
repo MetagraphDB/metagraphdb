@@ -22,7 +22,7 @@ function moveBox(box, dx, dy) {
 }
 
 function toggleMark(box, x, y) {
-  const action = box.expanded ? "Свернуть" : "Раскрыть";
+  const action = box.expanded ? t("Свернуть") : t("Раскрыть");
   return `<g data-toggle="${esc(box.id)}" transform="translate(${x} ${y})" tabindex="0" role="button" aria-expanded="${box.expanded}" aria-label="${action} ${esc(title(box.object))}">
     <title>${action} · ${esc(box.fragment.id)}</title>
     <circle r="21" fill="transparent"/><circle r="15" fill="${zoneColor(box.fragment.id)}" stroke="white" stroke-width="2"/>
@@ -37,19 +37,19 @@ function containerSVG(b) {
   const edge = x.kind === "edge" || b.fragment.ownerId?.startsWith("edge-");
   const focus = selected === b.fragment.id || inFocus(b.id);
   const name = x.kind === "fragment" ? b.fragment.ownerId || x.id : label(x);
-  const kind = edge ? "Метаребро" : "Метавершина";
+  const kind = edge ? t("Метаребро") : t("Метавершина");
   const w = b.w,
     h = b.h;
 
-  const style = `fill="${c}0b" stroke="${focus ? "#2158dd" : c}" stroke-width="${focus ? 3.8 : 2.2}"`;
-  const empty = graph.complete || response.loaded.has(b.fragment.id) ? "Пусто" : "Состав не загружен";
+  const style = `fill="${c}0b" stroke="${focus ? "#096e73" : c}" stroke-width="${focus ? 3.8 : 2.2}"`;
+  const empty = graph.complete || response.loaded.has(b.fragment.id) ? t("Пусто") : t("Состав не загружен");
   return `<g class="owner ${edge ? "metaedge" : "metanode"}" data-id="${esc(b.id)}" data-fragment="${esc(b.fragment.id)}" transform="translate(${left} ${top})">
     <title>${kind} · ${esc(title(x))} · ${esc(b.fragment.id)}</title>
     <rect width="${w}" height="${h}" rx="24" ${style} ${edge ? 'stroke-dasharray="10 4"' : ""}/>
     <g transform="translate(15 11)" color="${c}">${glyph(edge ? "edge" : "node", 25)}</g>
     <text class="owner-name" x="48" y="30" style="fill:${c};text-anchor:start">${short(name, Math.floor((w - 92) / 11))}</text>
 
-    ${b.children.length ? "" : `<text x="${w / 2}" y="${h / 2 + 18}" class="link">${b.fragment.members.size ? "Состав в инспекторе" : empty}</text>`}
+    ${b.children.length ? "" : `<text x="${w / 2}" y="${h / 2 + 18}" class="link">${b.fragment.members.size ? t("Состав в инспекторе") : empty}</text>`}
   </g>`;
 }
 
@@ -160,7 +160,7 @@ function sceneSVG() {
       const name = b.object.kind === "fragment" ? b.fragment.ownerId || b.id : label(b.object);
       nodes += `<g data-id="${esc(b.id)}" class="folded-edge" transform="translate(${b.x} ${b.y})">
         <title>${esc(title(b.object))}</title>
-        <rect x="${-b.w / 2}" y="-21" width="${b.w}" height="42" rx="15" fill="white" stroke="${inFocus(b.id) ? "#2158dd" : zoneColor(b.fragment.id)}" stroke-width="2"/>
+        <rect x="${-b.w / 2}" y="-21" width="${b.w}" height="42" rx="15" fill="white" stroke="${inFocus(b.id) ? "#096e73" : zoneColor(b.fragment.id)}" stroke-width="2"/>
         <text x="-15" y="6" class="link">${short(name, 11)}</text>${toggleMark(b, b.w / 2 - 19, 0)}</g>`;
     }
   }
@@ -177,7 +177,7 @@ function sceneSVG() {
       const p = sceneShape(link, bend);
       const active =
         inFocus(e.id) || selected === graph.scene.anchor.get(e.fromId) || selected === graph.scene.anchor.get(e.toId);
-      const ink = active ? "#1e45cc" : part ? "#4778ba" : "#8399b6";
+      const ink = active ? "#084058" : part ? "#276183" : "#658da3";
       const marker = active ? "active" : "arrow";
       const attrs = `data-id="${esc(e.id)}"`;
       const tip = part === "in" && !boxes.get(e.id)?.expanded ? "" : `marker-end="url(#${marker})"`;
@@ -190,8 +190,8 @@ function sceneSVG() {
         labels += `<g ${attrs} transform="translate(${pos.x} ${pos.y})"><title>${esc(title(e))}</title>
         ${
           name
-            ? `<rect class="body" x="${-w / 2}" y="-14" width="${w}" height="28" rx="8" fill="white" stroke="${active ? ink : "#ccd6e6"}"/>
-        <text class="link" y="5" style="fill:${active ? ink : "#40516c"}">${short(name, 14)}</text>`
+            ? `<rect class="body" x="${-w / 2}" y="-14" width="${w}" height="28" rx="8" fill="white" stroke="${active ? ink : "#bfd9e3"}"/>
+        <text class="link" y="5" style="fill:${active ? ink : "#264e64"}">${short(name, 14)}</text>`
             : ""
         }${badge(e.fragmentId, 0, -26)}</g>`;
       }

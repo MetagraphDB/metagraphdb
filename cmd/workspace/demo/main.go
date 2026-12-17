@@ -3,7 +3,7 @@ package main
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"flag"
 	"log"
 	"net"
@@ -19,18 +19,32 @@ import (
 	"metagraph-db/service/metadb/pb"
 )
 
-//go:embed demo.mdb
-var seed string
+//go:embed demo.mdb demo.en.mdb
+var seeds embed.FS
 
 func main() {
 	port := flag.String("port", "8011", "local gRPC port for the temporary database")
+	lang := flag.String("lang", "ru", "language of shop demo data (ru or en)")
 	flag.Parse()
-	if err := run(*port); err != nil {
+	var file string
+	switch *lang {
+	case "ru":
+		file = "demo.mdb"
+	case "en":
+		file = "demo.en.mdb"
+	default:
+		log.Fatal("-lang must be ru or en")
+	}
+	seed, err := seeds.ReadFile(file)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := run(*port, string(seed)); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(port string) error {
+func run(port, seed string) error {
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", port))
 	if err != nil {
 		return err

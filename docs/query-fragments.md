@@ -1,6 +1,6 @@
 # Функции фрагментов, границы и подграфы
 
-[Справочник MDB Query](query.md) · [Прямой состав и иерархия](fragments.md) · [Условия над множествами](query-sets.md) · [Поиск по шаблону](query-fragment-patterns.md)
+[Справочник MDB Query](query.md) · [Прямой состав и иерархия](fragments.md) · [Условия над множествами](query-sets.md) · [Поиск по шаблону](query-fragment-patterns.md) · [English](query-fragments.en.md)
 
 Выполните [подготовку маршрута и пяти фрагментов](fragments.md#данные-для-примеров) один раз. В ответах ниже F2 означает `fragment-2:1`, N3 — `node-3:1`, E4 — `edge-4:1`.
 

@@ -1,6 +1,6 @@
 # Быстрый старт
 
-[Содержание](README.md)
+[Содержание](README.md) · [English](getting-started.en.md)
 
 Для сборки из исходников используйте Go 1.22.9, указанный в [go.mod](../go.mod). Выполняйте команды из корня репозитория. Для запуска в контейнерах перейдите к разделу [Docker](#docker).
 
@@ -14,7 +14,7 @@ go build -o build/workspace ./cmd/workspace
 ./build/out -config config.yaml
 ```
 
-**2. Запустите Workspace** во втором терминале и откройте [http://localhost:3000](http://localhost:3000). Веб-интерфейс встроен в бинарник.
+**2. Запустите Workspace** во втором терминале и откройте [http://localhost:3000](http://localhost:3000/?lang=ru). Веб-интерфейс встроен в бинарник.
 
 ```bash
 ./build/workspace -connection localhost:8001
@@ -47,7 +47,7 @@ LIMIT 50
 
 ## Docker
 
-Соберите оба образа из текущей версии исходников. Контейнеры общаются по gRPC внутри сети Docker. На хосте доступен только [HTTP-порт Workspace](http://localhost:3000). Если локальный Workspace уже запущен, сначала остановите его.
+Соберите оба образа из текущей версии исходников. Контейнеры общаются по gRPC внутри сети Docker. На хосте доступен только [HTTP-порт Workspace](http://localhost:3000/?lang=ru). Если локальный Workspace уже запущен, сначала остановите его.
 
 ```bash
 docker build -t metagraphdb:local .

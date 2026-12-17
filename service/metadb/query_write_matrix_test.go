@@ -294,7 +294,11 @@ func runWriteSizes(t *testing.T, sizes []int) {
 				if err := db.Close(); err != nil {
 					t.Fatal(err)
 				}
-				db = matrixDB(t, cfg)
+				// With -race, Pebble records a stack for every table iterator.
+				// Give the cascade time to finish so we can verify all records and indexes.
+				cascadeCfg := *cfg
+				cascadeCfg.Query.TimeoutMS = 120_000
+				db = matrixDB(t, &cascadeCfg)
 				checkMixedGraph(t, db, rows)
 				remove := &pb.QueryRowBatch{Columns: []*pb.QueryInputColumn{{Name: "id", Type: pb.QueryInputType_QUERY_INPUT_TYPE_GRAPH_ID}}}
 				for _, row := range rows {

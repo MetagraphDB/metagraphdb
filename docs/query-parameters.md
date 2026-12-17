@@ -1,6 +1,6 @@
 # Параметры запроса
 
-[Справочник MDB Query](query.md) · [gRPC API](grpc.md) · [Данные для примеров](model.md#маршрут-в-одной-транзакции)
+[Справочник MDB Query](query.md) · [gRPC API](grpc.md) · [Данные для примеров](model.md#маршрут-в-одной-транзакции) · [English](query-parameters.en.md)
 
 [Скаляры](#скалярные-значения) · [ID](#graphid-и-graphids) · [Коллекции](#list-и-mapvalue) · [Строки записи](#rowbatch) · [Ошибки](#ошибки-параметров)
 

@@ -1,6 +1,6 @@
 # Этапы чтения и операции над строками
 
-[Справочник MDB Query](query.md) · [Источники](read.md) · [RETURN](query-results.md#return) · [Группировка](query-aggregation.md) · [Подзапросы](query-subqueries.md)
+[Справочник MDB Query](query.md) · [Источники](read.md) · [RETURN](query-results.md#return) · [Группировка](query-aggregation.md) · [Подзапросы](query-subqueries.md) · [English](query-pipeline.en.md)
 
 ```ebnf
 чтение = ветвь { операция_над_строками ветвь }

@@ -1,6 +1,6 @@
 # WRITE — запись, изменение и удаление
 
-[Справочник MDB Query](query.md) · [MATCH, MERGE, MOVE, COPY и REWIRE](query-writes.md) · [Грамматика](metagraph-query.ebnf)
+[Справочник MDB Query](query.md) · [MATCH, MERGE, MOVE, COPY и REWIRE](query-writes.md) · [Грамматика](metagraph-query.ebnf) · [English](write.en.md)
 
 `WRITE` выполняет изменения в одной транзакции. Команды видят результаты предыдущих команд блока. Если нужна одна операция сразу над многими объектами, выбирайте форму по источнику данных.
 

@@ -1,6 +1,6 @@
 # gRPC API
 
-[Содержание](README.md)
+[Содержание](README.md) · [English](grpc.en.md)
 
 Публичный контракт определён в [metadb.proto](../service/metadb/pb/metadb.proto). Сервис `MetagraphDB` версии 2 предоставляет два метода.
 

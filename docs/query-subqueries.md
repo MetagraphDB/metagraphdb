@@ -1,6 +1,6 @@
 # Подзапросы и внешние переменные
 
-[Справочник MDB Query](query.md) · [Этапы чтения](query-pipeline.md) · [Кванторы](query-lambdas.md) · [Агрегаты](query-aggregation.md)
+[Справочник MDB Query](query.md) · [Этапы чтения](query-pipeline.md) · [Кванторы](query-lambdas.md) · [Агрегаты](query-aggregation.md) · [English](query-subqueries.en.md)
 
 Подзапрос — чтение внутри другого запроса. Внешняя строка может передать ему значения. Форма вызова определяет, как использовать полученные строки и что произойдёт при отсутствии совпадений.
 

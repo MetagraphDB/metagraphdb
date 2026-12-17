@@ -1,6 +1,6 @@
 # План проверки доменов и RBAC
 
-[Спецификация](domain-rbac.md) · [Настройка сервера](domain-rules.md)
+[Спецификация](domain-rbac.md) · [Настройка сервера](domain-rules.md) · [English](domain-rbac-plan.en.md)
 
 ## Автоматические проверки
 

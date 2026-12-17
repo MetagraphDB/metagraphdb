@@ -1,0 +1,359 @@
+// MDB Query 0.12
+// The Query start rule describes the text of a single Query call.
+// This grammar reflects the syntax implemented in lib/query. See query-contract.en.md
+// for query semantics, execution limits and the API contract.
+// In EBNF, [ … ] marks an optional part, { … } denotes repetition,
+// ( … ) groups elements, | separates alternatives and … marks a character range.
+// The lexer skips gap between tokens. Keywords and function names are
+// case-insensitive. Binding, parameter and property names are case-sensitive.
+
+Query = gap ( [ "EXPLAIN" ] ( ReadQuery | WriteQuery )
+            | Profile ReadQuery | CatalogStatement | AccessStatement ) [ ";" ] gap .
+
+// Reads. Set operations run from left to right.
+// ORDER BY and pagination limits apply to a single branch.
+ReadQuery = ReadBranch { SetOperator ReadBranch } .
+SetOperator = "UNION" [ "ALL" ] | "INTERSECT" | "EXCEPT" .
+ReadBranch = ( FromHead | TypedMatchHead ) ReadTail .
+FromHead = "FROM" ReadSource "AS" Identifier [ WhereClause ] [ ScopedMatch ] .
+TypedMatchHead = "MATCH" "(" Identifier PatternType [ PatternProperties ] ")"
+                 [ FixedSteps ] [ WhereClause ] .
+ReadTail = { Stage } "RETURN" ReadProjections [ OrderClause ] [ PageClauses ] .
+// Parenthesized queries and full queries in EXISTS predicates start with FROM.
+FromQuery = FromHead ReadTail { SetOperator ReadBranch } .
+Stage = [ "OPTIONAL" ] "MATCH" ( GraphPattern | FragmentPatternWithDepth ) [ WhereClause ]
+      | "WITH" ReadProjections [ OrderClause ] [ PageClauses ] [ WhereClause ]
+      | "UNWIND" Expression "AS" Identifier [ WhereClause ]
+      | "CALL" "{" ReadQuery "}" [ WhereClause ] .
+// METAGRAPH enumerates nodes, edges and fragments in a single snapshot.
+// Fragment objects from this source contain the IDs of their direct members.
+ReadSource = "NODE" | "EDGE" | "FRAGMENT" | "METAGRAPH"
+           | "TYPE" "(" TypeName ")" | "VIEW" "(" CatalogName ")"
+           | FragmentSource | Expression .
+ScopedMatch = FragmentScope "{" "MATCH" GraphPattern [ WhereClause ] "}" [ WhereClause ] .
+FragmentScope = "IN" "FRAGMENT" ScopeTarget [ TransitiveScope ] .
+TransitiveScope = "TRANSITIVELY" [ MaxFragmentDepth ] .
+ScopeTarget = "(" IDExpression ")" | NonParenthesizedExpression .
+CollectionLiteral = "[" [ FilterValue { "," FilterValue } ] "]"
+                  | "{" [ MapEntry { "," MapEntry } ] "}" .
+MapEntry = Field ":" FilterValue .
+
+// The collection expression is evaluated before the element and accumulator are bound.
+// In a collection position, MEMBERS(f) returns the GraphIDs of direct members.
+CollectionCall = ( "ANY" | "ALL" | "NONE" | "SINGLE" | "FILTER" )
+                 "(" ElementBinding WhereClause ")"
+               | "MAP" "(" ElementBinding "|" FilterValue ")"
+               | "REDUCE" "(" Identifier "=" FilterValue "," ElementBinding "|" FilterValue ")"
+               | ( "FLATTEN" | "DISTINCT" | "LIST_DISTINCT" ) "(" Expression ")" .
+ElementBinding = Identifier "IN" Expression .
+
+// A nested ReadQuery can access outer bindings. SCALAR, COLLECT and the
+// right-hand side of IN require exactly one output column.
+SubqueryCall = ( "SCALAR" | "COLLECT" | "EXISTS" ) "{" ReadQuery "}" .
+
+CatalogStatement = CreateFunction | CreateEntityType | CreateConstraint
+                 | "CREATE" "VIEW" CatalogName "AS" ReadQuery
+                 | "DROP" ( "VIEW" | "FUNCTION" | "CONSTRAINT" ) CatalogName
+                 | "DROP" "TYPE" TypeName
+                 | "SHOW" ( "SCHEMA" | "VIEWS" | "FUNCTIONS" | "CONSTRAINTS"
+                          | "TYPES" | "PROPERTIES" [ "NODE" | "EDGE" ] ) .
+
+CatalogName = Identifier [ "." Identifier ] .
+
+// Access control. These commands require security to be enabled.
+// Principal names are case-sensitive. Graph permission checks consider
+// the entity kind, scope, active domain and explicit type.
+AccessStatement = "LOGIN" | "LOGOUT" | AccountStatement
+  | ( "CREATE" | "DROP" ) "ROLE" word
+  | "CREATE" "DOMAIN" word | "DROP" "DOMAIN" word [ "RESTRICT" ]
+  | ( "CREATE" | "ALTER" ) "POLICY" CatalogName "ON"
+    ( "TYPE" CatalogName | ObjectKind ) "ALLOW" Rights
+  | "DROP" "POLICY" CatalogName
+  | "GRANT" ( word | Rights "ON" AccessResource ) "TO" word
+  | "REVOKE" ( word | Rights "ON" AccessResource ) "FROM" word
+  | "EXPOSE" ObjectKind AccessID "TO" "DOMAIN" word "USING" "POLICY" CatalogName
+  | "UNEXPOSE" ObjectKind AccessID "FROM" "DOMAIN" word
+  | "SHOW" ( "CURRENT" ( "USER" | "ROLES" | "DOMAIN" )
+           | "USERS" | "ROLES" | "DOMAINS" | "POLICIES"
+           | ( "GRANTS" | "EFFECTIVE" "PRIVILEGES" ) "FOR" word )
+  | "EXPLAIN" "ACCESS" "FOR" word Right "ON" ObjectKind AccessID .
+AccountStatement = ( "CREATE" | "ALTER" ) Account AccountOption { AccountOption }
+                 | "DROP" Account .
+Account = ( "USER" | "SERVICE" "ACCOUNT" ) word .
+AccountOption = ( "PASSWORD" | "TOKEN" ) string | "DEFAULT" "DOMAIN" word
+              | "ENABLE" | "DISABLE" .
+ObjectKind = "NODE" | "EDGE" .
+AccessID = string | parameter .
+Rights = Right { "," Right } .
+Right = ( "READ" | "UPDATE" ) "(" word { "," word } ")"
+      | "ALTER" "STRUCTURE" | "ASSIGN" "TYPE" | word .
+AccessResource = [ "OWNED" | "EXPOSED" ]
+  ( "SYSTEM" | ( "DOMAIN" | "ROLE" | "USER" ) word
+  | ( ObjectKind | "ENTITIES" ) [ "TYPE" CatalogName ]
+  | ( "TYPE" | "VIEW" | "FUNCTION" | "CONSTRAINT" | "POLICY" ) CatalogName )
+  [ "IN" "DOMAIN" word ] .
+
+// At the start of a projection, DISTINCT(xs) calls the list function.
+// The space in DISTINCT (expr) separates the row modifier from the expression.
+ReadProjections = [ "DISTINCT" ] ReadProjection { "," ReadProjection }
+                  [ GroupClause ] [ HavingClause ] .
+ReadProjection = Projection | AggregateProjection .
+Projection = Expression [ "AS" Identifier ] .
+AggregateProjection = AggregateExpression "AS" Identifier .
+GroupClause = "GROUP" "BY" GroupKey { "," GroupKey } .
+GroupKey = FilterValue | Identifier .
+// HAVING can reference output column names, grouping fields and
+// AggregateExpression calls. Aggregate arguments can access input rows.
+HavingClause = "HAVING" Predicate .
+OrderClause = "ORDER" "BY" SortKey { "," SortKey } .
+SortKey = ( FilterValue | Identifier | AggregateExpression ) [ "ASC" | "DESC" ] .
+AggregateExpression = "COUNT" "(" "*" ")"
+                    | ( "COUNT" | "SUM" | "AVG" | "MIN" | "MAX" | "COLLECT" )
+                      "(" [ "DISTINCT" ] FilterValue ")" .
+PageClauses = LimitClause [ OffsetClause ] | OffsetClause [ LimitClause ] .
+LimitClause = "LIMIT" RowCount .
+OffsetClause = "OFFSET" RowCount .
+RowCount = unsigned | "-" zero | parameter .
+
+// The first node in a regular graph MATCH must already be bound. A branch
+// after a comma starts at a bound node. Repeated names must match the same entity.
+// The upper bound must be at least the lower bound. Fixed patterns allow up to 64 hops.
+// All conditions in a property map must hold. Names within the map must be unique.
+// A constructor argument in a map must be constant.
+
+GraphPattern = FixedPattern | WalkPattern | PathPattern .
+FixedPattern = NamedNode FixedSteps | FilteredNode .
+FixedSteps = FixedStep { FixedStep } { "," FixedBranch } .
+FixedBranch = NamedNode FixedStep { FixedStep } .
+FixedStep = DirectedEdge TargetNode .
+DirectedEdge = "-->" | "<--" | "-" EdgeSpec "->" | "<-" EdgeSpec "-" .
+EdgeSpec = "[" [ Identifier ] [ PatternType ] [ PatternProperties ] "]" .
+NamedNode = "(" Identifier [ PatternType ] [ PatternProperties ] ")" .
+FilteredNode = "(" Identifier ( PatternType [ PatternProperties ] | PatternProperties ) ")" .
+TargetNode = NamedNode .
+PatternType = ":" TypeName .
+PatternProperties = "{" PatternProperty { "," PatternProperty } "}" .
+PatternProperty = Identifier ":" ( string | SignedInteger | ScalarLiteral | Constructor | parameter ) .
+WalkPattern = "WALK" NamedNode PathEdge "{" "0" "," depth "}" TargetNode [ EachFilter ] .
+PathPattern = [ Identifier "=" ] PathMode NamedNode PathEdge
+              [ "{" depth [ "," depth ] "}" ] TargetNode [ EachFilter ] [ WeightClause ] .
+PathMode = "ACYCLIC" | "TRAIL" | "CYCLE" | [ "ALL" ] "SHORTEST" [ "PATH" | "PATHS" ] .
+PathEdge = DirectedEdge | "--" | "-" EdgeSpec "-" .
+EachFilter = "EACH" WhereClause .
+// WEIGHT BY applies only to SHORTEST and ALL SHORTEST.
+WeightClause = "WEIGHT" "BY" [ Identifier "." ] Field .
+GraphFunction = ( "DEGREE" | "IN_DEGREE" | "OUT_DEGREE" | "COST" | "NODES" | "EDGES" ) "(" Expression ")" .
+
+// Fragments. CONTAINING accepts a node or edge binding.
+// Top-level MATCH supports WITH DEPTH for occurrences and reverse lookups.
+// Depth starts at 1. An explicit limit cannot exceed query.match_max_depth.
+
+MaxFragmentDepth = "MAX" "DEPTH" depth .
+FragmentSource = ( "BOUNDARY_EDGES" | "INCOMING_EDGES" | "OUTGOING_EDGES" )
+                 "(" Expression ")"
+               | ( "MEMBER_UNION" | "MEMBER_INTERSECTION" | "MEMBER_DIFFERENCE"
+                 | "MEMBER_SYMMETRIC_DIFFERENCE" | "COMMON_ANCESTORS" )
+                 "(" Expression "," Expression ")" .
+FragmentCall = ( "TYPEOF" | "FRAGMENT_CHAIN" | "HAS_FRAGMENT_CYCLE"
+               | "FRAGMENT_CYCLE" | "SUBGRAPH" ) "(" Expression ")"
+             | ( "IS_SUBSET" | "SAME_MEMBERS" | "OVERLAPS" )
+               "(" Expression "," Expression ")" .
+
+FragmentPatternWithDepth = MembersPattern | NestedFragmentsPattern
+                         | ( OccurrencesPattern | ContainingPattern ) [ DepthBinding ] .
+FragmentPattern = MembersPattern | OccurrencesPattern | NestedFragmentsPattern
+                | ContainingPattern .
+MembersPattern = "MEMBER" [ "NODE" | "EDGE" ] Identifier "IN" "FRAGMENT" Expression .
+OccurrencesPattern = "OCCURRENCE" Identifier "IN" "HIERARCHY" "OF" Expression [ MaxFragmentDepth ] .
+NestedFragmentsPattern = "FRAGMENT" Identifier "NESTED" "IN" Expression [ MaxFragmentDepth ] .
+ContainingPattern = "FRAGMENT" Identifier "CONTAINING" Expression
+                    ( "DIRECTLY" | TransitiveScope ) .
+DepthBinding = "WITH" "DEPTH" "AS" Identifier .
+FragmentCount = "COUNT" "{" "MATCH" ( FixedPattern | FragmentPattern )
+                [ WhereClause ] "}" .
+
+// Predicates. Precedence decreases from parentheses to NOT, AND and OR.
+// EXISTS { MATCH … } starts traversal at a bound node.
+// A pattern search inside a fragment can start at a new node with
+// a property map. Bindings created inside the pattern are local.
+FragmentGraphPattern = TargetNode [ FixedSteps ] .
+ScopedPattern = FragmentScope "{" "MATCH" FragmentGraphPattern [ WhereClause ] "}" .
+
+// Profiling runs read queries only and returns a table of statistics.
+Profile = "PROFILE" | "EXPLAIN" "ANALYZE" .
+
+WhereClause = "WHERE" Predicate .
+Predicate = Conjunction { "OR" Conjunction } .
+Conjunction = PredicateAtom { "AND" PredicateAtom } .
+PredicateAtom = "NOT" PredicateAtom | "(" Predicate ")" | BooleanExpression
+              | ExistsPredicate | Comparison | PropertyTest .
+// A standalone expression without a comparison must have the static type Bool.
+BooleanExpression = FilterValue .
+PropertyTest = "HAS_PROPERTY" "(" Expression [ "," string ] ")" .
+// EXISTS with a full ReadQuery is a BooleanExpression via SubqueryCall.
+ExistsPredicate = "EXISTS" "{" ( "MATCH" ( FixedPattern | FragmentPattern ) [ WhereClause ]
+                              | ScopedPattern ) "}" .
+// In a predicate the token "<-" represents a < comparison with a negative
+// integer. In a graph pattern the same token specifies the edge direction.
+// IS MISSING and HAS_PROPERTY test whether a user-defined property exists.
+// IN accepts a list, a graphIds parameter, MEMBERS(f) or a subquery.
+// IN FRAGMENT continues to mark the start of a traversal scope.
+Comparison = FilterValue ( CompareOperator FilterValue | "<-" unsigned
+                         | "IS" [ "NOT" ] ( "NULL" | "MISSING" | "TYPE" TypeName )
+                         | [ "NOT" ] KeywordComparison ) .
+KeywordComparison = "IN" ( "(" ( FromQuery | FilterValue { "," FilterValue } ) ")" | Expression )
+                  | "BETWEEN" FilterValue "AND" FilterValue
+                  | ( "LIKE" | "REGEX" ) ( string | parameter | "NULL" )
+                  | ( "CONTAINS" | "STARTS" "WITH" | "ENDS" "WITH" ) FilterValue
+                  | ( "SUBSET" "OF" | "INTERSECTS" ) Expression
+                  | [ TransitiveScope ] "CONTAINS" ( SetComparison | ContainsPattern ) .
+// TRANSITIVELY before CONTAINS applies only to the fragment on the left.
+SetComparison = ( "ALL" | "ANY" | "NONE" | "EXACTLY" ) Expression .
+ContainsPattern = "PATTERN" "{" [ "MATCH" ] FragmentGraphPattern [ WhereClause ] "}" .
+CompareOperator = "=" | "<>" | "!=" | "<" | "<=" | ">" | ">=" .
+FilterValue = string | Expression .
+
+// Expressions. The compiler checks the source type, function arguments, parameter
+// types, field availability, binding visibility and uniqueness of binding names.
+// Scalar parameters travel separately from the query text. LIMIT accepts Int64.
+// A string GraphID is validated after the string is decoded. Point lookups
+// use the forms node-1:1, edge-1:1 or fragment-1:1. The numbers must be
+// positive, within the GraphID range and free of leading zeros. In comparisons
+// with a GraphID, a string can also represent a GraphID. GraphID comparisons
+// use the packed numeric value.
+// _id is a system field. id is a user-defined property. A member bound by
+// MATCH MEMBER supports user-defined node and edge properties.
+// In a read query, RETURN accepts the binding name of a node, edge, fragment,
+// member, occurrence, entity or path. Without AS, the binding name becomes
+// the column name. A member and ENTITIES return the actual entity type.
+// In a regular projection, NODE(...), EDGE(...) and FRAGMENT(...) with AS
+// also return objects. Field projections preserve scalars and property maps.
+// AS is required when the compiler cannot infer a column name from the expression.
+
+// Unary minus binds more tightly than multiplication. Binary operations of
+// equal precedence run from left to right. The % operator requires Int64.
+Expression = Product { ( "+" | "-" ) Product } .
+Product = Unary { ( "*" | "/" | "%" ) Unary } .
+Unary = "-" Unary | unsigned | "(" ( Expression | FromQuery ) ")" { "." Field }
+      | NonParenthesizedExpression .
+NonParenthesizedExpression = NonParenthesizedAtom { "." Field } .
+NonParenthesizedAtom = Identifier | parameter | ReadCall | FragmentCount
+                      | ScalarLiteral | Constructor | CollectionLiteral | CollectionCall | SubqueryCall
+                      | ScalarCall | CaseExpression | UserCall .
+CaseExpression = "CASE" WhenClause { WhenClause } [ "ELSE" FilterValue ] "END" .
+WhenClause = "WHEN" Predicate "THEN" FilterValue .
+ScalarCall = ( "LOWER" | "UPPER" | "LENGTH" | "ABS" | "YEAR" | "MONTH" | "DAY"
+             | "HOUR" | "MINUTE" | "SECOND" ) "(" FilterValue ")"
+           | "ROUND" "(" FilterValue [ "," FilterValue ] ")"
+           | "COALESCE" "(" FilterValue { "," FilterValue } ")"
+           | "NULLIF" "(" FilterValue "," FilterValue ")" .
+// A function body contains a scalar expression with access to its arguments,
+// constants and scalar functions. Graph access and recursion are unavailable.
+CreateFunction = "CREATE" "FUNCTION" CatalogName
+                 "(" [ Identifier { "," Identifier } ] ")" "AS" FilterValue .
+UserCall = CatalogName "(" [ FilterValue { "," FilterValue } ] ")" .
+ScalarLiteral = "TRUE" | "FALSE" | "NULL" .
+Constructor = ( "BOOL" | "STRING" | "INT" | "INT64" | "DATE" | "DATETIME"
+              | "DURATION" | "GRAPH_ID" | "BYTES" | "NULLABLE" ) "(" FilterValue ")"
+            | ( "DECIMAL" | "FLOAT" | "FLOAT64" ) "(" ( FilterValue | Fraction ) ")" .
+Fraction = SignedInteger "." unsigned .
+ReadCall = GraphFunction | FragmentCall | EntityKind "(" IDExpression ")"
+         | "TYPES" "(" Expression ")"
+         | "ENTITIES" "(" parameter ")"
+         | ( "MEMBERS" | "FRAGMENT_OCCURRENCES" | "SIZE" ) "(" Expression ")" .
+IDExpression = string | "(" IDExpression ")" { "." Field } | NonParenthesizedExpression .
+EntityKind = "NODE" | "EDGE" | "FRAGMENT" | "FRAGMENT_BY_ID" .
+Field = word | string .
+
+// Writes. Every command except RETURN requires a trailing semicolon.
+// A block contains at least one mutation. The parameter after FOR … IN
+// holds a typed row batch. References and row columns are checked against
+// the required entity kind or property type. RETURN yields the entire
+// bound entity, its _id or a single property.
+
+WriteQuery = "WRITE" [ "FOR" Identifier "IN" parameter ]
+             "{" { LetCommand ";" }
+             ( Mutation ";" { WriteCommand ";" } [ MatchMutation ";" ] | MatchMutation ";" )
+             [ "RETURN" WriteProjection { "," WriteProjection } [ ";" ] ] "}" .
+WriteCommand = LetCommand | Mutation .
+LetCommand = "LET" Identifier "=" WriteLookup .
+Mutation = CreateCommand | UpdateCommand | AddCommand | RemoveCommand | DeleteCommand
+         | MergeCommand | MoveCommand | RewireCommand | CopyCommand .
+IfExists = "IF" "EXISTS" .
+IfNotExists = "IF" "NOT" "EXISTS" .
+Endpoints = "FROM" NodeReference "TO" NodeReference .
+OfType = "OF" "TYPE" TypeName { "," TypeName } .
+CreateCommand = "CREATE" ( ( "NODE" [ OfType ] | "EDGE" [ OfType ] Endpoints )
+                            "AS" Identifier [ SetClause ]
+                          | "FRAGMENT" [ IfNotExists ] "FOR" MetaReference
+                            [ "WITH" "MEMBERS" ( parameter | MemberSelection ) ]
+                            "AS" Identifier ) .
+UpdateCommand = "UPDATE" [ IfExists ] MetaReference SetClause .
+// Only the target alias can serve as a prefix. Names must be unique within SET.
+SetClause = "SET" ( Assignment { "," Assignment } | WriteMap | parameter ) .
+WriteMap = "{" AttributeName ":" AttributeValue { "," AttributeName ":" AttributeValue } "}" .
+Assignment = [ Identifier "." ] AttributeName "=" AttributeValue .
+AddCommand = "ADD" [ IfNotExists ] ( MetaReference "TO" FragmentReference
+                                   | "TYPE" TypeName "TO" MetaReference ) .
+RemoveCommand = "REMOVE" [ IfExists ] ( Identifier "." AttributeName
+                         | "TYPE" TypeName "FROM" MetaReference
+                         | MetaReference "FROM" FragmentReference ) .
+DeleteCommand = "DELETE" [ IfExists ] EntityReference [ "CASCADE" ] .
+MoveCommand = "MOVE" MetaReference "FROM" FragmentReference "TO" FragmentReference .
+RewireCommand = "REWIRE" EdgeReference Endpoints .
+CopyCommand = "COPY" ( MetaReference "AS" Identifier [ SetClause ]
+                     | FragmentReference "FOR" MetaReference "AS" Identifier ) .
+MergeCommand = "MERGE" ( "NODE" | "EDGE" Endpoints ) "KEY" AttributeName "=" AttributeValue
+               "AS" Identifier [ SetClause ] .
+WriteSelection = "MATCH" ( NamedNode | FixedPattern | ( "NODE" | "EDGE" | "FRAGMENT" ) "AS" Identifier
+                          | "NODE" "AS" Identifier FixedStep { FixedStep } { "," FixedBranch } )
+                 [ WhereClause ] .
+MemberSelection = "{" WriteSelection "RETURN" Identifier "}" .
+MatchMutation = WriteSelection ( "UPDATE" Identifier SetClause | "DELETE" Identifier [ "CASCADE" ]
+                               | "ADD" [ IfNotExists ] "TYPE" TypeName "TO" Identifier
+                               | "REMOVE" [ IfExists ] "TYPE" TypeName "FROM" Identifier ) .
+WriteProjection = WriteProjectionValue [ "AS" Identifier ] .
+WriteProjectionValue = Expression .
+EdgeReference = Identifier | "EDGE" "(" WriteID ")" .
+WriteLookup = EntityKind "(" WriteID ")" .
+EntityReference = Identifier | WriteLookup .
+NodeReference = Identifier | "NODE" "(" WriteID ")" .
+MetaReference = Identifier | ( "NODE" | "EDGE" ) "(" WriteID ")" .
+FragmentReference = Identifier | ( "FRAGMENT" | "FRAGMENT_BY_ID" ) "(" WriteID ")" .
+WriteID = parameter | string | RowField | "GRAPH_ID" "(" FilterValue ")" .
+// SET can access values from the batch row and fields of previously bound entities.
+AttributeValue = FilterValue .
+AttributeName = Field .
+RowField = Identifier "." word .
+SignedInteger = [ "-" ] unsigned .
+
+// Conditions and checks can use only the current entity’s properties and ID.
+// ORDER is also valid in type name positions.
+TypeName = CatalogName | "ORDER" .
+CreateEntityType = "CREATE" "TYPE" TypeName "ON" ( "NODE" | "EDGE" )
+                   ( "EXPLICIT" | "AS" Identifier [ WhereClause ] )
+                   "(" TypedField { "," TypedField } ")" .
+TypedField = AttributeName word [ "NOT" "NULL" ] .
+CreateConstraint = "CREATE" "CONSTRAINT" CatalogName "ON" ( "NODE" | "EDGE" )
+                   "AS" Identifier [ WhereClause ] "REQUIRE"
+                   ( "CHECK" "(" Predicate ")" | Identifier "." AttributeName [ "IS" ]
+                     ( "UNIQUE" | "NOT" "NULL" | "TYPE" word ) ) .
+
+// Lexical rules. Identifier excludes the compiler’s reserved words.
+// AttributeName excludes _id. A \u escape requires four hexadecimal digits
+// and cannot encode surrogates. Query text and string values use UTF-8.
+
+Identifier = word .
+word = letter { letter | digit } .
+parameter = "$" word .
+letter = "A" … "Z" | "a" … "z" | "_" .
+digit = "0" … "9" .
+hexDigit = digit | "A" … "F" | "a" … "f" .
+unsigned = digit { digit } .
+zero = "0" { "0" } .
+depth = digit | ( "1" … "5" ) digit | "6" ( "0" … "4" ) .
+string = "'" { stringRune | escape } "'" .
+stringRune = "\u0020" … "\u0026" | "\u0028" … "\u005B" | "\u005D" … "\U0010FFFF" .
+escape = "\\" ( "'" | "\\" | "n" | "r" | "t" | "u" hexDigit hexDigit hexDigit hexDigit ) .
+gap = { " " | "\t" | "\r" | "\n" | "//" { commentRune } } .
+commentRune = "\u0000" … "\u0009" | "\u000B" … "\u000C" | "\u000E" … "\U0010FFFF" .
