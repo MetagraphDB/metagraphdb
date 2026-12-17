@@ -1,0 +1,12 @@
+/build/
+/bin/
+/data/
+/tmp/
+/coverage.out
+*.test
+*.prof
+.env
+.env.local
+.vscode/
+.idea/
+.DS_Store

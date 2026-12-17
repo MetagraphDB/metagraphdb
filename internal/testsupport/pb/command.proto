@@ -1,0 +1,175 @@
+syntax = "proto3";
+package mdb_test;
+option go_package = "metagraph-db/internal/testsupport/pb";
+
+message NoOp {}
+
+message Ok {
+    bool ok = 1;
+}
+
+message GraphId {
+    uint64 entity_id = 1;
+}
+
+message CreateNodeRequest {}
+
+message CreateEdgeRequest {
+    uint64 node_from = 1;
+    uint64 node_to = 2;
+}
+
+message CreateFragmentRequest {
+    uint64 assign_to = 1;
+    repeated uint64 nodes = 2;
+    repeated uint64 edges = 3;
+}
+
+message GetEntitiesBatchRequest {
+    repeated uint64 entity_ids = 1;
+    // Fetch entity records without traversing their attribute lists.
+    bool omit_attributes = 2;
+}
+
+message GetEntitiesBatchResponse {
+    repeated Entity entities = 1;
+}
+
+message GraphIdArray {
+    repeated uint64 entity_ids = 1;
+}
+
+message IsEdgeFromRequest {
+    uint64 node_id = 1;
+    uint64 edge_id = 2;
+}
+
+message IsEdgeToRequest {
+    uint64 node_id = 1;
+    uint64 edge_id = 2;
+}
+
+message TraverseRequest {
+    uint64 node_from = 1;
+    uint64 edge_id = 2;
+    bool oriented = 3;
+}
+
+
+message AddToFragmentRequest {
+    uint64 entity_id = 1;
+    uint64 fragment_id = 2;
+}
+
+message RemoveFromFragmentRequest {
+    uint64 entity_id = 1;
+    uint64 fragment_id = 2;
+}
+
+message GetFragmentEntitiesResponse {
+    repeated uint64 nodes = 1;
+    repeated uint64 edges = 2;
+}
+
+message GetFragmentsContainingEntityResponse {
+    repeated uint64 fragment_ids = 1;
+}
+
+
+message SetAttrInt64 {
+    uint64 entity_id = 1;
+    string name = 2;
+    int64 value = 3;
+}
+
+message SetAttrString {
+    uint64 entity_id = 1;
+    string name = 2;
+    string value = 3;
+}
+
+enum AttributeType {
+    INT = 0;
+    STRING = 1;
+}
+
+message StringAttribute {
+    uint64 entity_id = 1;
+    AttributeType type = 2;
+    string name = 3;
+    string value = 4;
+}
+
+message Int64Attribute {
+    uint64 entity_id = 1;
+    AttributeType type = 2;
+    string name = 3;
+    int64 value = 4;
+}
+
+message GetEntityAttributesResponse {
+    repeated Attribute attributes = 1;
+}
+
+message GetAttributeByNameRequest {
+    uint64 entity_id = 1;
+    string name = 2;
+}
+
+message DeleteEntityRequest {
+    uint64 entity_id = 1;
+    bool clear_fragment = 2;
+}
+
+message DeleteAttributeRequest {
+    uint64 entity_id = 1;
+    string name = 2;
+}
+
+// --- DTO ---
+
+message Attribute {
+    oneof attribute {
+        StringAttribute string_attribute = 1;
+        Int64Attribute int64_attribute = 2;
+    }
+}
+
+message Node {
+   uint64 entity_id = 1;
+   uint64 assigned_fragment = 2;
+
+   repeated Attribute attributes = 3;
+}
+
+message Edge {
+    uint64 entity_id = 1;
+    uint64 node_from = 2;
+    uint64 node_to = 3;
+    uint64 assigned_fragment = 4;
+
+    repeated Attribute attributes = 5;
+}
+
+message Fragment {
+    uint64 entity_id = 1;
+    repeated uint64 nodes = 2;
+    repeated uint64 edges = 3;
+}
+
+enum EntityType {
+    NODE = 0;
+    EDGE = 1;
+    ATTRIBUTE = 3;
+    FRAGMENT = 4;
+}
+
+message Entity {
+    EntityType entity_type = 1;
+    oneof entity {
+        Node node = 2;
+        Edge egde = 3;
+        Attribute attribute = 4;
+        Fragment Fragment = 5;
+    }
+}

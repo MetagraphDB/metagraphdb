@@ -1,0 +1,203 @@
+syntax="proto3";
+
+option go_package = "metagraph-db/service/metadb/pb";
+
+service MetagraphDB {
+    rpc Metadata(NoOp) returns (MetadataResponse) {}
+    rpc Query(QueryRequest) returns (QueryResponse) {}
+}
+
+message NoOp {}
+
+message GraphId {
+    uint64 entity_id = 1;
+}
+
+message MetadataResponse {
+    uint32 api_version = 1;
+    string query_language_version = 2;
+    uint32 max_query_text_bytes = 3;
+    uint32 max_query_result_bytes = 4;
+    uint32 query_timeout_ms = 5;
+    uint32 max_write_rows = 6;
+    uint32 max_read_ids = 7;
+}
+
+message QueryRequest {
+    string text = 1;
+    map<string, GraphId> parameters = 2;
+    // Имя параметра может встретиться только в одной из двух карт.
+    map<string, QueryParameter> typed_parameters = 3;
+    // Формат GraphID в строках результата.
+    QueryGraphIdFormat graph_id_format = 4;
+}
+
+// Decimal is plain base-10 text, date is YYYY-MM-DD, datetime is RFC3339
+// and duration uses Go duration syntax. The same rules apply to row cells.
+message QueryParameter {
+  oneof value {
+    string graph_id = 1;
+    string string_value = 2;
+    int64 integer_value = 3;
+    QueryRowBatch row_batch = 4;
+    QueryGraphIDs graph_ids = 5;
+    bool bool_value = 6;
+    double float_value = 7;
+    string decimal_value = 8;
+    string date_value = 9;
+    string datetime_value = 10;
+    string duration_value = 11;
+    bytes bytes_value = 12;
+    bool null = 13;
+    QueryInputRow list = 14;
+    QueryInputMap map_value = 15;
+  }
+}
+
+message QueryGraphIDs {
+  repeated string ids = 1;
+}
+
+message QueryRowBatch {
+  repeated QueryInputColumn columns = 1;
+  repeated QueryInputRow rows = 2;
+}
+
+message QueryInputColumn {
+  string name = 1;
+  QueryInputType type = 2;
+}
+
+enum QueryInputType {
+  QUERY_INPUT_TYPE_UNSPECIFIED = 0;
+  QUERY_INPUT_TYPE_GRAPH_ID = 1;
+  QUERY_INPUT_TYPE_STRING = 2;
+  QUERY_INPUT_TYPE_INT64 = 3;
+  QUERY_INPUT_TYPE_BOOL = 4;
+  QUERY_INPUT_TYPE_FLOAT = 5;
+  QUERY_INPUT_TYPE_DECIMAL = 6;
+  QUERY_INPUT_TYPE_DATE = 7;
+  QUERY_INPUT_TYPE_DATETIME = 8;
+  QUERY_INPUT_TYPE_DURATION = 9;
+  QUERY_INPUT_TYPE_BYTES = 10;
+  QUERY_INPUT_TYPE_NULL = 11;
+}
+
+message QueryInputMap {
+  map<string, QueryInputValue> values = 1;
+}
+
+message QueryInputRow {
+  repeated QueryInputValue values = 1;
+}
+
+message QueryInputValue {
+  oneof value {
+    string graph_id = 1;
+    string string_value = 2;
+    int64 integer_value = 3;
+    bool bool_value = 4;
+    double float_value = 5;
+    string decimal_value = 6;
+    string date_value = 7;
+    string datetime_value = 8;
+    string duration_value = 9;
+    bytes bytes_value = 10;
+    bool null = 11;
+  }
+}
+
+enum QueryGraphIdFormat {
+    // Сохраняет числовой GraphID в QueryValue.graph_id.
+    QUERY_GRAPH_ID_FORMAT_UNSPECIFIED = 0;
+    // Возвращает GraphID в QueryValue.graph_id_text в формате тип-номер:машина.
+    QUERY_GRAPH_ID_FORMAT_TEXT = 1;
+}
+
+message QueryResponse {
+    oneof result {
+        QueryRows rows = 1;
+        QueryExplanation explanation = 2;
+    }
+}
+
+message QueryRows {
+    repeated string columns = 1;
+    repeated QueryRow rows = 2;
+    // Проекция включает все объекты и прямой состав на одном снимке.
+    bool complete_metagraph = 3;
+}
+
+message QueryRow {
+    repeated QueryValue values = 1;
+}
+
+message QueryValue {
+    oneof value {
+        uint64 graph_id = 1;
+        int64 integer = 2;
+        bool null = 3;
+        string graph_id_text = 4;
+        QueryPath path = 5;
+        string string_value = 6;
+        QueryProperties properties = 7;
+        QueryNode node = 8;
+        QueryEdge edge = 9;
+        QueryFragment fragment = 10;
+        bool bool_value = 11;
+        double float_value = 12;
+        string decimal_value = 13;
+        string date_value = 14;
+        string datetime_value = 15;
+        string duration_value = 16;
+        bytes bytes_value = 17;
+        QueryRow list = 18;
+    }
+}
+
+// GraphID внутри объектов и путей всегда канонические текстовые.
+// fragment_id указывает на собственный фрагмент, member_of_id — на
+// непосредственное включение, установленное текущим шаблоном.
+message QueryNode {
+    string id = 1;
+    QueryProperties properties = 2;
+    string fragment_id = 3;
+    string member_of_id = 4;
+}
+
+message QueryEdge {
+    string id = 1;
+    string from_id = 2;
+    string to_id = 3;
+    QueryProperties properties = 4;
+    string fragment_id = 5;
+    string member_of_id = 6;
+}
+
+message QueryFragment {
+    string id = 1;
+    string owner_id = 2;
+    // Глубина вхождения или обратного поиска, если известна.
+    int64 depth = 3;
+    // Участник текущей строки CONTAINING ... DIRECTLY.
+    string matched_member_id = 4;
+    // Родитель в этом обходе. У общего потомка может быть несколько вхождений.
+    string parent_id = 5;
+    // Только FROM METAGRAPH. Прямой состав, включая рёбра независимо от концов.
+    repeated string member_ids = 6;
+}
+
+message QueryProperties {
+    map<string, QueryValue> values = 1;
+}
+
+message QueryPath {
+    // Канонические текстовые GraphID, в порядке обхода от источника.
+    repeated string node_ids = 1;
+    repeated string edge_ids = 2;
+}
+
+message QueryExplanation {
+    string logical = 1;
+    string physical = 2;
+}

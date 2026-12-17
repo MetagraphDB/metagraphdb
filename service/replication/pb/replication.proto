@@ -1,0 +1,32 @@
+syntax = "proto3";
+package metagraph.replication.v1;
+option go_package = "metagraph-db/service/replication/pb";
+
+// Each Pull request acknowledges the previous durable window and grants
+// credit for the next one. An empty history requests a full snapshot.
+service Replication {
+  rpc Pull(stream Cursor) returns (stream Frame);
+}
+message Cursor {
+  string cluster = 1;
+  string instance = 2;
+  string format = 3;
+  uint64 epoch = 4;
+  string history = 5;
+  uint64 lsn = 6;
+}
+message Header {
+  string history = 1;
+  uint64 lsn = 2;
+  bool snapshot = 3;
+  bool more = 4;
+  uint64 head = 5;
+}
+// Exactly one header, zero or more chunks, then the digest of the payload.
+message Frame {
+  oneof body {
+    Header header = 1;
+    bytes chunk = 2;
+    bytes sha256 = 3;
+  }
+}

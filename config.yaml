@@ -1,0 +1,23 @@
+system:
+  pebble_dirpath: "./data/pebble"
+  pebble_layout: "blocks"
+  pebble_cache_mib: 64
+  pebble_batch_min: 1
+  machine_id: 1
+  port: 8001
+  clear_on_start: false
+query:
+  work_budget: 20000000
+  timeout_ms: 30000
+  text_max_bytes: 65536
+  write_request_max_bytes: 3145728
+  write_max_rows: 4096
+  write_max_steps: 65536
+  read_max_ids: 4096
+  sort_max_bytes: 67108864
+  expression_max_depth: 64
+  match_max_depth: 64
+  grpc_request_max_bytes: 4194304
+  attribute_record_max_bytes: 65536
+logging:
+  level: "error"

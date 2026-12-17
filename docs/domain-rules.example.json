@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "crm-domain",
+      "effect": "allow",
+      "role": "crm_reader",
+      "domain": "crm",
+      "resource": "domain",
+      "actions": ["usage"]
+    },
+    {
+      "id": "crm-person-type",
+      "effect": "allow",
+      "role": "crm_reader",
+      "domain": "crm",
+      "resource": "type",
+      "name": "mdm.Person",
+      "actions": ["usage"]
+    },
+    {
+      "id": "crm-person",
+      "effect": "allow",
+      "role": "crm_reader",
+      "domain": "crm",
+      "resource": "node",
+      "scope": "exposed",
+      "owner": "mdm",
+      "type": "mdm.Person",
+      "actions": ["read"]
+    },
+    {
+      "id": "contractor-no-phone",
+      "effect": "deny",
+      "user_regex": "ext_.*",
+      "domain": "crm",
+      "resource": "node",
+      "fields": ["phone"],
+      "actions": ["read_field"]
+    },
+    {
+      "id": "crm-contact-fields",
+      "effect": "allow",
+      "role": "crm_reader",
+      "domain": "crm",
+      "resource": "node",
+      "scope": "exposed",
+      "owner": "mdm",
+      "type": "mdm.Person",
+      "fields": ["name", "phone"],
+      "actions": ["read_field"]
+    }
+  ]
+}

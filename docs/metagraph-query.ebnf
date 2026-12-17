@@ -1,0 +1,359 @@
+// Язык запросов Metagraph-DB 0.12
+// Начальное правило Query описывает текст одного вызова Query.
+// Грамматика отражает реализованный синтаксис lib/query. Семантика запросов,
+// ограничения исполнения и контракт API описаны в query-contract.md.
+// Нотация EBNF: [ … ] — необязательная часть, { … } — повторение,
+// ( … ) — группировка, | — выбор, … между символами — диапазон.
+// Лексер пропускает gap между токенами. Ключевые слова и имена функций
+// регистронезависимы. Имена привязок, параметров и свойств учитывают регистр.
+
+Query = gap ( [ "EXPLAIN" ] ( ReadQuery | WriteQuery )
+            | Profile ReadQuery | CatalogStatement | AccessStatement ) [ ";" ] gap .
+
+// Чтение. Операции над выборками выполняются слева направо.
+// ORDER BY и границы страницы применяются к одной ветви.
+ReadQuery = ReadBranch { SetOperator ReadBranch } .
+SetOperator = "UNION" [ "ALL" ] | "INTERSECT" | "EXCEPT" .
+ReadBranch = ( FromHead | TypedMatchHead ) ReadTail .
+FromHead = "FROM" ReadSource "AS" Identifier [ WhereClause ] [ ScopedMatch ] .
+TypedMatchHead = "MATCH" "(" Identifier PatternType [ PatternProperties ] ")"
+                 [ FixedSteps ] [ WhereClause ] .
+ReadTail = { Stage } "RETURN" ReadProjections [ OrderClause ] [ PageClauses ] .
+// Формы в круглых скобках и полный запрос в предикате EXISTS начинаются с FROM.
+FromQuery = FromHead ReadTail { SetOperator ReadBranch } .
+Stage = [ "OPTIONAL" ] "MATCH" ( GraphPattern | FragmentPatternWithDepth ) [ WhereClause ]
+      | "WITH" ReadProjections [ OrderClause ] [ PageClauses ] [ WhereClause ]
+      | "UNWIND" Expression "AS" Identifier [ WhereClause ]
+      | "CALL" "{" ReadQuery "}" [ WhereClause ] .
+// METAGRAPH перечисляет узлы, рёбра и фрагменты на одном снимке.
+// Объекты фрагментов этого источника содержат ID прямых участников.
+ReadSource = "NODE" | "EDGE" | "FRAGMENT" | "METAGRAPH"
+           | "TYPE" "(" TypeName ")" | "VIEW" "(" CatalogName ")"
+           | FragmentSource | Expression .
+ScopedMatch = FragmentScope "{" "MATCH" GraphPattern [ WhereClause ] "}" [ WhereClause ] .
+FragmentScope = "IN" "FRAGMENT" ScopeTarget [ TransitiveScope ] .
+TransitiveScope = "TRANSITIVELY" [ MaxFragmentDepth ] .
+ScopeTarget = "(" IDExpression ")" | NonParenthesizedExpression .
+CollectionLiteral = "[" [ FilterValue { "," FilterValue } ] "]"
+                  | "{" [ MapEntry { "," MapEntry } ] "}" .
+MapEntry = Field ":" FilterValue .
+
+// Выражение коллекции вычисляется до привязки элемента и аккумулятора.
+// В позиции коллекции MEMBERS(f) даёт GraphID прямых участников.
+CollectionCall = ( "ANY" | "ALL" | "NONE" | "SINGLE" | "FILTER" )
+                 "(" ElementBinding WhereClause ")"
+               | "MAP" "(" ElementBinding "|" FilterValue ")"
+               | "REDUCE" "(" Identifier "=" FilterValue "," ElementBinding "|" FilterValue ")"
+               | ( "FLATTEN" | "DISTINCT" | "LIST_DISTINCT" ) "(" Expression ")" .
+ElementBinding = Identifier "IN" Expression .
+
+// Во вложенном ReadQuery видны внешние привязки. Для выражений SCALAR,
+// COLLECT и правой части IN требуется один выходной столбец.
+SubqueryCall = ( "SCALAR" | "COLLECT" | "EXISTS" ) "{" ReadQuery "}" .
+
+CatalogStatement = CreateFunction | CreateEntityType | CreateConstraint
+                 | "CREATE" "VIEW" CatalogName "AS" ReadQuery
+                 | "DROP" ( "VIEW" | "FUNCTION" | "CONSTRAINT" ) CatalogName
+                 | "DROP" "TYPE" TypeName
+                 | "SHOW" ( "SCHEMA" | "VIEWS" | "FUNCTIONS" | "CONSTRAINTS"
+                          | "TYPES" | "PROPERTIES" [ "NODE" | "EDGE" ] ) .
+
+CatalogName = Identifier [ "." Identifier ] .
+
+// Доступ. Команды включены только в защищённом режиме.
+// Имена субъектов чувствительны к регистру. Графовые права проверяются
+// по виду сущности, области, активному домену и явному типу.
+AccessStatement = "LOGIN" | "LOGOUT" | AccountStatement
+  | ( "CREATE" | "DROP" ) "ROLE" word
+  | "CREATE" "DOMAIN" word | "DROP" "DOMAIN" word [ "RESTRICT" ]
+  | ( "CREATE" | "ALTER" ) "POLICY" CatalogName "ON"
+    ( "TYPE" CatalogName | ObjectKind ) "ALLOW" Rights
+  | "DROP" "POLICY" CatalogName
+  | "GRANT" ( word | Rights "ON" AccessResource ) "TO" word
+  | "REVOKE" ( word | Rights "ON" AccessResource ) "FROM" word
+  | "EXPOSE" ObjectKind AccessID "TO" "DOMAIN" word "USING" "POLICY" CatalogName
+  | "UNEXPOSE" ObjectKind AccessID "FROM" "DOMAIN" word
+  | "SHOW" ( "CURRENT" ( "USER" | "ROLES" | "DOMAIN" )
+           | "USERS" | "ROLES" | "DOMAINS" | "POLICIES"
+           | ( "GRANTS" | "EFFECTIVE" "PRIVILEGES" ) "FOR" word )
+  | "EXPLAIN" "ACCESS" "FOR" word Right "ON" ObjectKind AccessID .
+AccountStatement = ( "CREATE" | "ALTER" ) Account AccountOption { AccountOption }
+                 | "DROP" Account .
+Account = ( "USER" | "SERVICE" "ACCOUNT" ) word .
+AccountOption = ( "PASSWORD" | "TOKEN" ) string | "DEFAULT" "DOMAIN" word
+              | "ENABLE" | "DISABLE" .
+ObjectKind = "NODE" | "EDGE" .
+AccessID = string | parameter .
+Rights = Right { "," Right } .
+Right = ( "READ" | "UPDATE" ) "(" word { "," word } ")"
+      | "ALTER" "STRUCTURE" | "ASSIGN" "TYPE" | word .
+AccessResource = [ "OWNED" | "EXPOSED" ]
+  ( "SYSTEM" | ( "DOMAIN" | "ROLE" | "USER" ) word
+  | ( ObjectKind | "ENTITIES" ) [ "TYPE" CatalogName ]
+  | ( "TYPE" | "VIEW" | "FUNCTION" | "CONSTRAINT" | "POLICY" ) CatalogName )
+  [ "IN" "DOMAIN" word ] .
+
+// В начале проекции DISTINCT(xs) вызывает функцию списка.
+// Пробел в DISTINCT (expr) отделяет модификатор строк от выражения.
+ReadProjections = [ "DISTINCT" ] ReadProjection { "," ReadProjection }
+                  [ GroupClause ] [ HavingClause ] .
+ReadProjection = Projection | AggregateProjection .
+Projection = Expression [ "AS" Identifier ] .
+AggregateProjection = AggregateExpression "AS" Identifier .
+GroupClause = "GROUP" "BY" GroupKey { "," GroupKey } .
+GroupKey = FilterValue | Identifier .
+// HAVING видит имена выходных столбцов, поля группировки и вызовы
+// AggregateExpression. Аргументы агрегатов видят входные строки.
+HavingClause = "HAVING" Predicate .
+OrderClause = "ORDER" "BY" SortKey { "," SortKey } .
+SortKey = ( FilterValue | Identifier | AggregateExpression ) [ "ASC" | "DESC" ] .
+AggregateExpression = "COUNT" "(" "*" ")"
+                    | ( "COUNT" | "SUM" | "AVG" | "MIN" | "MAX" | "COLLECT" )
+                      "(" [ "DISTINCT" ] FilterValue ")" .
+PageClauses = LimitClause [ OffsetClause ] | OffsetClause [ LimitClause ] .
+LimitClause = "LIMIT" RowCount .
+OffsetClause = "OFFSET" RowCount .
+RowCount = unsigned | "-" zero | parameter .
+
+// Первый узел обычного графового MATCH уже связан. Новая ветвь после запятой
+// начинается со связанного узла. Повтор имени требует совпадения сущности.
+// Верхняя граница не меньше нижней. Фиксированный шаблон — до 64 переходов.
+// Карты свойств проверяют все условия одновременно. Имена в карте уникальны.
+// Аргумент конструктора в карте должен быть постоянным.
+
+GraphPattern = FixedPattern | WalkPattern | PathPattern .
+FixedPattern = NamedNode FixedSteps | FilteredNode .
+FixedSteps = FixedStep { FixedStep } { "," FixedBranch } .
+FixedBranch = NamedNode FixedStep { FixedStep } .
+FixedStep = DirectedEdge TargetNode .
+DirectedEdge = "-->" | "<--" | "-" EdgeSpec "->" | "<-" EdgeSpec "-" .
+EdgeSpec = "[" [ Identifier ] [ PatternType ] [ PatternProperties ] "]" .
+NamedNode = "(" Identifier [ PatternType ] [ PatternProperties ] ")" .
+FilteredNode = "(" Identifier ( PatternType [ PatternProperties ] | PatternProperties ) ")" .
+TargetNode = NamedNode .
+PatternType = ":" TypeName .
+PatternProperties = "{" PatternProperty { "," PatternProperty } "}" .
+PatternProperty = Identifier ":" ( string | SignedInteger | ScalarLiteral | Constructor | parameter ) .
+WalkPattern = "WALK" NamedNode PathEdge "{" "0" "," depth "}" TargetNode [ EachFilter ] .
+PathPattern = [ Identifier "=" ] PathMode NamedNode PathEdge
+              [ "{" depth [ "," depth ] "}" ] TargetNode [ EachFilter ] [ WeightClause ] .
+PathMode = "ACYCLIC" | "TRAIL" | "CYCLE" | [ "ALL" ] "SHORTEST" [ "PATH" | "PATHS" ] .
+PathEdge = DirectedEdge | "--" | "-" EdgeSpec "-" .
+EachFilter = "EACH" WhereClause .
+// WEIGHT BY применяется только к SHORTEST и ALL SHORTEST.
+WeightClause = "WEIGHT" "BY" [ Identifier "." ] Field .
+GraphFunction = ( "DEGREE" | "IN_DEGREE" | "OUT_DEGREE" | "COST" | "NODES" | "EDGES" ) "(" Expression ")" .
+
+// Фрагменты. CONTAINING принимает привязку узла или ребра.
+// WITH DEPTH доступно для вхождений и обратного поиска в основных MATCH.
+// Глубина начинается с 1. Явный предел не превышает query.match_max_depth.
+
+MaxFragmentDepth = "MAX" "DEPTH" depth .
+FragmentSource = ( "BOUNDARY_EDGES" | "INCOMING_EDGES" | "OUTGOING_EDGES" )
+                 "(" Expression ")"
+               | ( "MEMBER_UNION" | "MEMBER_INTERSECTION" | "MEMBER_DIFFERENCE"
+                 | "MEMBER_SYMMETRIC_DIFFERENCE" | "COMMON_ANCESTORS" )
+                 "(" Expression "," Expression ")" .
+FragmentCall = ( "TYPEOF" | "FRAGMENT_CHAIN" | "HAS_FRAGMENT_CYCLE"
+               | "FRAGMENT_CYCLE" | "SUBGRAPH" ) "(" Expression ")"
+             | ( "IS_SUBSET" | "SAME_MEMBERS" | "OVERLAPS" )
+               "(" Expression "," Expression ")" .
+
+FragmentPatternWithDepth = MembersPattern | NestedFragmentsPattern
+                         | ( OccurrencesPattern | ContainingPattern ) [ DepthBinding ] .
+FragmentPattern = MembersPattern | OccurrencesPattern | NestedFragmentsPattern
+                | ContainingPattern .
+MembersPattern = "MEMBER" [ "NODE" | "EDGE" ] Identifier "IN" "FRAGMENT" Expression .
+OccurrencesPattern = "OCCURRENCE" Identifier "IN" "HIERARCHY" "OF" Expression [ MaxFragmentDepth ] .
+NestedFragmentsPattern = "FRAGMENT" Identifier "NESTED" "IN" Expression [ MaxFragmentDepth ] .
+ContainingPattern = "FRAGMENT" Identifier "CONTAINING" Expression
+                    ( "DIRECTLY" | TransitiveScope ) .
+DepthBinding = "WITH" "DEPTH" "AS" Identifier .
+FragmentCount = "COUNT" "{" "MATCH" ( FixedPattern | FragmentPattern )
+                [ WhereClause ] "}" .
+
+// Условия. Приоритет от высшего к низшему: скобки, NOT, AND, OR.
+// EXISTS { MATCH … } начинает обход со связанного узла.
+// При поиске шаблона внутри фрагмента первая вершина может быть новой
+// и иметь карту свойств. Внутренние привязки локальны.
+FragmentGraphPattern = TargetNode [ FixedSteps ] .
+ScopedPattern = FragmentScope "{" "MATCH" FragmentGraphPattern [ WhereClause ] "}" .
+
+// Профилирование исполняет только чтение, результатом служит таблица статистики.
+Profile = "PROFILE" | "EXPLAIN" "ANALYZE" .
+
+WhereClause = "WHERE" Predicate .
+Predicate = Conjunction { "OR" Conjunction } .
+Conjunction = PredicateAtom { "AND" PredicateAtom } .
+PredicateAtom = "NOT" PredicateAtom | "(" Predicate ")" | BooleanExpression
+              | ExistsPredicate | Comparison | PropertyTest .
+// Отдельное выражение без сравнения должно иметь статический тип Bool.
+BooleanExpression = FilterValue .
+PropertyTest = "HAS_PROPERTY" "(" Expression [ "," string ] ")" .
+// EXISTS с полным ReadQuery входит в BooleanExpression через SubqueryCall.
+ExistsPredicate = "EXISTS" "{" ( "MATCH" ( FixedPattern | FragmentPattern ) [ WhereClause ]
+                              | ScopedPattern ) "}" .
+// В условии лексема "<-" обозначает сравнение < с отрицательным
+// целым числом. В графовом шаблоне та же лексема задаёт направление ребра.
+// IS MISSING и HAS_PROPERTY проверяют наличие пользовательского свойства.
+// IN принимает список, параметр graphIds, MEMBERS(f) и подзапрос.
+// IN FRAGMENT сохраняет значение начала области обхода.
+Comparison = FilterValue ( CompareOperator FilterValue | "<-" unsigned
+                         | "IS" [ "NOT" ] ( "NULL" | "MISSING" | "TYPE" TypeName )
+                         | [ "NOT" ] KeywordComparison ) .
+KeywordComparison = "IN" ( "(" ( FromQuery | FilterValue { "," FilterValue } ) ")" | Expression )
+                  | "BETWEEN" FilterValue "AND" FilterValue
+                  | ( "LIKE" | "REGEX" ) ( string | parameter | "NULL" )
+                  | ( "CONTAINS" | "STARTS" "WITH" | "ENDS" "WITH" ) FilterValue
+                  | ( "SUBSET" "OF" | "INTERSECTS" ) Expression
+                  | [ TransitiveScope ] "CONTAINS" ( SetComparison | ContainsPattern ) .
+// TRANSITIVELY перед CONTAINS применяется только к фрагменту слева.
+SetComparison = ( "ALL" | "ANY" | "NONE" | "EXACTLY" ) Expression .
+ContainsPattern = "PATTERN" "{" [ "MATCH" ] FragmentGraphPattern [ WhereClause ] "}" .
+CompareOperator = "=" | "<>" | "!=" | "<" | "<=" | ">" | ">=" .
+FilterValue = string | Expression .
+
+// Выражения. Компилятор проверяет тип источника, аргументы функций, типы
+// параметров, доступность полей, видимость и уникальность привязок.
+// Скалярные параметры передаются отдельно от текста. LIMIT принимает Int64.
+// Строковый GraphID проверяется после декодирования строки. Формат для
+// точечного чтения: node-1:1, edge-1:1 или fragment-1:1. Числа
+// положительны, без ведущих нулей и в диапазоне GraphID. В сравнении
+// строка рядом с GraphID тоже может обозначать GraphID. GraphID
+// сравнивается по упакованному числовому значению.
+// _id — системное поле. id — пользовательское свойство. Участник
+// MATCH MEMBER поддерживает пользовательские свойства узлов и рёбер.
+// При чтении RETURN принимает имя привязки узла, ребра, фрагмента,
+// участника, вхождения, сущности или пути. Без AS имя привязки становится
+// именем столбца. Участник и ENTITIES возвращают реальный тип сущности.
+// В обычной проекции NODE(...), EDGE(...) и FRAGMENT(...) с AS также
+// возвращают объекты. Проекции полей сохраняют скаляры и словари свойств. Если
+// компилятор не выводит имя столбца из выражения, требуется AS.
+
+// Унарный минус связывает сильнее умножения. Двоичные операции одного
+// приоритета вычисляются слева направо. Оператор % требует Int64.
+Expression = Product { ( "+" | "-" ) Product } .
+Product = Unary { ( "*" | "/" | "%" ) Unary } .
+Unary = "-" Unary | unsigned | "(" ( Expression | FromQuery ) ")" { "." Field }
+      | NonParenthesizedExpression .
+NonParenthesizedExpression = NonParenthesizedAtom { "." Field } .
+NonParenthesizedAtom = Identifier | parameter | ReadCall | FragmentCount
+                      | ScalarLiteral | Constructor | CollectionLiteral | CollectionCall | SubqueryCall
+                      | ScalarCall | CaseExpression | UserCall .
+CaseExpression = "CASE" WhenClause { WhenClause } [ "ELSE" FilterValue ] "END" .
+WhenClause = "WHEN" Predicate "THEN" FilterValue .
+ScalarCall = ( "LOWER" | "UPPER" | "LENGTH" | "ABS" | "YEAR" | "MONTH" | "DAY"
+             | "HOUR" | "MINUTE" | "SECOND" ) "(" FilterValue ")"
+           | "ROUND" "(" FilterValue [ "," FilterValue ] ")"
+           | "COALESCE" "(" FilterValue { "," FilterValue } ")"
+           | "NULLIF" "(" FilterValue "," FilterValue ")" .
+// Тело функции содержит скалярное выражение. Оно видит свои аргументы,
+// константы и скалярные функции. Обращений к графу и рекурсии нет.
+CreateFunction = "CREATE" "FUNCTION" CatalogName
+                 "(" [ Identifier { "," Identifier } ] ")" "AS" FilterValue .
+UserCall = CatalogName "(" [ FilterValue { "," FilterValue } ] ")" .
+ScalarLiteral = "TRUE" | "FALSE" | "NULL" .
+Constructor = ( "BOOL" | "STRING" | "INT" | "INT64" | "DATE" | "DATETIME"
+              | "DURATION" | "GRAPH_ID" | "BYTES" | "NULLABLE" ) "(" FilterValue ")"
+            | ( "DECIMAL" | "FLOAT" | "FLOAT64" ) "(" ( FilterValue | Fraction ) ")" .
+Fraction = SignedInteger "." unsigned .
+ReadCall = GraphFunction | FragmentCall | EntityKind "(" IDExpression ")"
+         | "TYPES" "(" Expression ")"
+         | "ENTITIES" "(" parameter ")"
+         | ( "MEMBERS" | "FRAGMENT_OCCURRENCES" | "SIZE" ) "(" Expression ")" .
+IDExpression = string | "(" IDExpression ")" { "." Field } | NonParenthesizedExpression .
+EntityKind = "NODE" | "EDGE" | "FRAGMENT" | "FRAGMENT_BY_ID" .
+Field = word | string .
+
+// Запись. Все команды, кроме RETURN, завершаются точкой с запятой.
+// Блок содержит хотя бы одну изменяющую команду. Параметр после FOR … IN
+// содержит типизированный табличный пакет. Ссылки и столбцы строки
+// проверяются на соответствие виду сущности или типу свойства. RETURN
+// выводит связанную сущность целиком, её _id или отдельное свойство.
+
+WriteQuery = "WRITE" [ "FOR" Identifier "IN" parameter ]
+             "{" { LetCommand ";" }
+             ( Mutation ";" { WriteCommand ";" } [ MatchMutation ";" ] | MatchMutation ";" )
+             [ "RETURN" WriteProjection { "," WriteProjection } [ ";" ] ] "}" .
+WriteCommand = LetCommand | Mutation .
+LetCommand = "LET" Identifier "=" WriteLookup .
+Mutation = CreateCommand | UpdateCommand | AddCommand | RemoveCommand | DeleteCommand
+         | MergeCommand | MoveCommand | RewireCommand | CopyCommand .
+IfExists = "IF" "EXISTS" .
+IfNotExists = "IF" "NOT" "EXISTS" .
+Endpoints = "FROM" NodeReference "TO" NodeReference .
+OfType = "OF" "TYPE" TypeName { "," TypeName } .
+CreateCommand = "CREATE" ( ( "NODE" [ OfType ] | "EDGE" [ OfType ] Endpoints )
+                            "AS" Identifier [ SetClause ]
+                          | "FRAGMENT" [ IfNotExists ] "FOR" MetaReference
+                            [ "WITH" "MEMBERS" ( parameter | MemberSelection ) ]
+                            "AS" Identifier ) .
+UpdateCommand = "UPDATE" [ IfExists ] MetaReference SetClause .
+// Префикс допустим только для псевдонима цели. Имена уникальны в пределах SET.
+SetClause = "SET" ( Assignment { "," Assignment } | WriteMap | parameter ) .
+WriteMap = "{" AttributeName ":" AttributeValue { "," AttributeName ":" AttributeValue } "}" .
+Assignment = [ Identifier "." ] AttributeName "=" AttributeValue .
+AddCommand = "ADD" [ IfNotExists ] ( MetaReference "TO" FragmentReference
+                                   | "TYPE" TypeName "TO" MetaReference ) .
+RemoveCommand = "REMOVE" [ IfExists ] ( Identifier "." AttributeName
+                         | "TYPE" TypeName "FROM" MetaReference
+                         | MetaReference "FROM" FragmentReference ) .
+DeleteCommand = "DELETE" [ IfExists ] EntityReference [ "CASCADE" ] .
+MoveCommand = "MOVE" MetaReference "FROM" FragmentReference "TO" FragmentReference .
+RewireCommand = "REWIRE" EdgeReference Endpoints .
+CopyCommand = "COPY" ( MetaReference "AS" Identifier [ SetClause ]
+                     | FragmentReference "FOR" MetaReference "AS" Identifier ) .
+MergeCommand = "MERGE" ( "NODE" | "EDGE" Endpoints ) "KEY" AttributeName "=" AttributeValue
+               "AS" Identifier [ SetClause ] .
+WriteSelection = "MATCH" ( NamedNode | FixedPattern | ( "NODE" | "EDGE" | "FRAGMENT" ) "AS" Identifier
+                          | "NODE" "AS" Identifier FixedStep { FixedStep } { "," FixedBranch } )
+                 [ WhereClause ] .
+MemberSelection = "{" WriteSelection "RETURN" Identifier "}" .
+MatchMutation = WriteSelection ( "UPDATE" Identifier SetClause | "DELETE" Identifier [ "CASCADE" ]
+                               | "ADD" [ IfNotExists ] "TYPE" TypeName "TO" Identifier
+                               | "REMOVE" [ IfExists ] "TYPE" TypeName "FROM" Identifier ) .
+WriteProjection = WriteProjectionValue [ "AS" Identifier ] .
+WriteProjectionValue = Expression .
+EdgeReference = Identifier | "EDGE" "(" WriteID ")" .
+WriteLookup = EntityKind "(" WriteID ")" .
+EntityReference = Identifier | WriteLookup .
+NodeReference = Identifier | "NODE" "(" WriteID ")" .
+MetaReference = Identifier | ( "NODE" | "EDGE" ) "(" WriteID ")" .
+FragmentReference = Identifier | ( "FRAGMENT" | "FRAGMENT_BY_ID" ) "(" WriteID ")" .
+WriteID = parameter | string | RowField | "GRAPH_ID" "(" FilterValue ")" .
+// В SET доступны значения строки пакета и поля уже связанных сущностей.
+AttributeValue = FilterValue .
+AttributeName = Field .
+RowField = Identifier "." word .
+SignedInteger = [ "-" ] unsigned .
+
+// Условия и проверки ограничены свойствами и идентификатором текущей сущности.
+// В позициях имени типа допустимо также ORDER.
+TypeName = CatalogName | "ORDER" .
+CreateEntityType = "CREATE" "TYPE" TypeName "ON" ( "NODE" | "EDGE" )
+                   ( "EXPLICIT" | "AS" Identifier [ WhereClause ] )
+                   "(" TypedField { "," TypedField } ")" .
+TypedField = AttributeName word [ "NOT" "NULL" ] .
+CreateConstraint = "CREATE" "CONSTRAINT" CatalogName "ON" ( "NODE" | "EDGE" )
+                   "AS" Identifier [ WhereClause ] "REQUIRE"
+                   ( "CHECK" "(" Predicate ")" | Identifier "." AttributeName [ "IS" ]
+                     ( "UNIQUE" | "NOT" "NULL" | "TYPE" word ) ) .
+
+// Лексика. Identifier исключает зарезервированные слова из компилятора,
+// AttributeName исключает _id. \u обозначает четыре шестнадцатеричные
+// цифры и не кодирует суррогаты. Запрос и строковые значения имеют UTF-8.
+
+Identifier = word .
+word = letter { letter | digit } .
+parameter = "$" word .
+letter = "A" … "Z" | "a" … "z" | "_" .
+digit = "0" … "9" .
+hexDigit = digit | "A" … "F" | "a" … "f" .
+unsigned = digit { digit } .
+zero = "0" { "0" } .
+depth = digit | ( "1" … "5" ) digit | "6" ( "0" … "4" ) .
+string = "'" { stringRune | escape } "'" .
+stringRune = "\u0020" … "\u0026" | "\u0028" … "\u005B" | "\u005D" … "\U0010FFFF" .
+escape = "\\" ( "'" | "\\" | "n" | "r" | "t" | "u" hexDigit hexDigit hexDigit hexDigit ) .
+gap = { " " | "\t" | "\r" | "\n" | "//" { commentRune } } .
+commentRune = "\u0000" … "\u0009" | "\u000B" … "\u000C" | "\u000E" … "\U0010FFFF" .

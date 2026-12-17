@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Сервер и Workspace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Проверка форматирования и статический анализ
+        run: |
+          gofmt -l . | tee "$RUNNER_TEMP/gofmt.txt"
+          test ! -s "$RUNNER_TEMP/gofmt.txt"
+          go mod download
+          go vet ./...
+        shell: bash
+      - name: Сборка
+        run: |
+          go build -o build/out ./cmd
+          go build -o build/workspace ./cmd/workspace
+      - name: Тесты Workspace
+        run: node --test cmd/workspace/*.test.js
+      - name: Тесты Go и покрытие
+        run: |
+          go test -race -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage.out
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Публикация в Docker Hub
+    needs: test
+    if: >-
+      github.ref_type == 'branch' &&
+      github.ref_name == github.event.repository.default_branch &&
+      github.ref_protected &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && !github.event.created && !github.event.deleted))
+    runs-on: ubuntu-latest
+    concurrency: docker-hub-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Проверка версии и тега
+        id: tag
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ -n "$BEFORE" ]]; then
+            git diff --name-only "$BEFORE" "$GITHUB_SHA" -- VERSION > "$RUNNER_TEMP/version-change"
+            [[ -s "$RUNNER_TEMP/version-change" ]] || exit 0
+          fi
+          version=$(awk '
+            NR == 1 && length($0) <= 128 && /^[0-9]+\.[0-9]+\.[0-9]+(-dev[0-9]+)?$/ { version = $0 }
+            END { if (NR != 1 || version == "") exit 1; print version }
+          ' VERSION) || { echo "::error::Ожидается версия X.Y.Z или X.Y.Z-devN"; exit 1; }
+          url="https://hub.docker.com/v2/namespaces/daniknik/repositories/metagraph_db/tags/$version"
+          status=$(curl -sS --max-time 30 --retry 2 -o /dev/null -w '%{http_code}' "$url")
+          case "$status" in
+            200) echo "Тег $version уже опубликован." ;;
+            404) echo "image=daniknik/metagraph_db:$version" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Docker Hub вернул HTTP $status"; exit 1 ;;
+          esac
+      - name: Сборка и отправка образа
+        if: steps.tag.outputs.image != ''
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+        run: |
+          : "${DOCKER_HUB_TOKEN:?Добавьте секрет DOCKER_HUB_TOKEN в GitHub Actions.}"
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" .
+          printf '%s' "$DOCKER_HUB_TOKEN" | docker login -u daniknik --password-stdin
+          docker push "$IMAGE"

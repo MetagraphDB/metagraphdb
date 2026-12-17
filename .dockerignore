@@ -1,0 +1,8 @@
+*
+!cmd
+!utils
+!lib
+!service
+!go.mod
+!go.sum
+!VERSION
