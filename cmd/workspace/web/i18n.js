@@ -225,6 +225,8 @@ function t(key) {
 
 function gatewayMessage(message) {
   if (language === "ru" || Object.hasOwn(english, message)) return t(message);
+  const params = "Проверьте параметры. ";
+  if (message.startsWith(params)) return t(params) + t(message.slice(params.length));
   for (const prefix of [
     "Некорректные параметры JSON. ",
     "Не удалось подтвердить результат записи. Проверьте данные перед повтором. ",

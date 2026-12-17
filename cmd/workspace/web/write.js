@@ -1,12 +1,10 @@
 // Templates only populate the editor. Mutations always need an explicit run.
 const writeExamples = {
   "Создать узел": {
-    get text() {
-      return `WRITE {
+    text: `WRITE {
   CREATE NODE AS a;
   RETURN a;
-}`;
-    },
+}`,
   },
   "Создать маршрут": {
     get text() {
@@ -20,12 +18,10 @@ const writeExamples = {
     },
   },
   "Создать пакет узлов": {
-    get text() {
-      return `WRITE FOR r IN $rows {
+    text: `WRITE FOR r IN $rows {
   CREATE NODE AS n SET n.name = r.city, n.active = true;
   RETURN n, n.name AS city
-}`;
-    },
+}`,
     get params() {
       return `{
   "rows": {"rowBatch": {
@@ -39,13 +35,11 @@ const writeExamples = {
     },
   },
   "Обновить атрибут": {
-    get text() {
-      return `WRITE {
+    text: `WRITE {
   LET n = NODE($id);
   UPDATE n SET n.name = $name;
   RETURN n, n.name AS name
-}`;
-    },
+}`,
     get params() {
       return `{
   "id": {"graphId":"node-1:1"},
@@ -54,18 +48,14 @@ const writeExamples = {
     },
   },
   "Создать фрагмент": {
-    get text() {
-      return `WRITE {
+    text: `WRITE {
   CREATE NODE AS ownerNode;
   CREATE FRAGMENT FOR ownerNode WITH MEMBERS $members AS f;
   RETURN ownerNode, f
-}`;
-    },
-    get params() {
-      return `{
+}`,
+    params: `{
   "members": {"graphIds":{"ids":["node-1:1","node-2:1"]}}
-}`;
-    },
+}`,
   },
 };
 
@@ -120,10 +110,10 @@ function queryBody(text, parameters) {
   if (!parameters) return text;
   try {
     const input = JSON.parse(parameters);
-    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error(t("Ожидается объект JSON."));
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Ожидается объект JSON.");
   } catch (err) {
     paramsVisible(true);
-    throw Error(t("Проверьте параметры. ") + err.message);
+    throw Error("Проверьте параметры. " + err.message);
   }
   return '{"text":' + JSON.stringify(text) + ',"typedParameters":' + parameters + "}";
 }
@@ -199,10 +189,9 @@ async function openWriteGraph() {
     );
     response.objectRows = result.rows?.rows || [];
     showResult();
-    if (!graph.all.size) throw Error(t("Объекты по возвращённым GraphID не найдены."));
+    if (!graph.all.size) throw Error("Объекты по возвращённым GraphID не найдены.");
   } catch (e) {
-    $("error").textContent = t("Запись выполнена. Не удалось открыть граф. ") + e.message;
-    $("error").hidden = false;
+    showError(e, "Запись выполнена. Не удалось открыть граф. ");
   } finally {
     busy(false);
   }

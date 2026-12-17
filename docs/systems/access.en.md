@@ -12,7 +12,7 @@ The application recalculates effective permissions after a policy change. The [d
 
 ## Load the data
 
-Use a fresh [demo and Workspace](../payment.en.md) and Python 3 with the standard library. This example uses synthetic data and runs independently.
+Use a fresh [demo and Workspace](../payment.en.md#start-the-demo) and Python 3 with the standard library. This example uses synthetic data and runs independently.
 
 <details>
 <summary>Load the graph</summary>

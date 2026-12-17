@@ -31,7 +31,10 @@ test("each guide links to its translation and uses its own language for navigati
     const body = raw.replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, "");
     docs.set(file, { raw, body, ids: headings(body) });
   }
+  const targets = new Map();
   for (const [file, { raw, body, ids }] of docs) {
+    const links = [];
+    targets.set(file, links);
     const en = english(file);
     const other = en ? file.replace(/\.en\.md$/, ".md") : file.replace(/\.md$/, ".en.md");
     assert.ok(docs.has(other), "Missing " + other);
@@ -50,11 +53,20 @@ test("each guide links to its translation and uses its own language for navigati
       assert.ok(fs.existsSync(path.join(root, target)), error);
       if (target.endsWith(".md")) {
         assert.equal(english(target), en, error);
-        if (hash) assert.ok(docs.get(target)?.ids.has(hash), error);
+        const headings = [...docs.get(target).ids];
+        const section = hash ? headings.indexOf(hash) : -1;
+        if (hash) assert.notEqual(section, -1, error);
+        // Compare the destination section by position, even when its translated slug differs.
+        links.push(target.replace(/\.en\.md$/, ".md") + "#" + section);
       } else if (/\.(png|mdb|ebnf)$/.test(target) && path.basename(target) !== "header.png") {
         assert.equal(target.includes(".en."), en, error);
       }
     }
+  }
+  for (const [file, links] of targets) {
+    if (!english(file)) continue;
+    const other = file.replace(/\.en\.md$/, ".md");
+    assert.deepEqual(links.sort(), targets.get(other).sort(), "Different destinations in " + file);
   }
 });
 

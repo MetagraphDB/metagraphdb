@@ -58,11 +58,9 @@ RETURN n LIMIT 50`,
   },
 };
 const collectionExamples = {
-  get "Фрагменты с обоими узлами"() {
-    return `FROM FRAGMENT AS f
+  "Фрагменты с обоими узлами": `FROM FRAGMENT AS f
 WHERE f CONTAINS ALL ['node-6:1', 'node-9:1']
-RETURN f LIMIT 50`;
-  },
+RETURN f LIMIT 50`,
   get "Связь внутри фрагмента"() {
     return `FROM FRAGMENT AS f
 WHERE f CONTAINS PATTERN {
@@ -79,15 +77,13 @@ CALL {
 }
 RETURN f._id, services LIMIT 50`;
   },
-  get "Узлы из подзапроса"() {
-    return `FROM NODE AS n
+  "Узлы из подзапроса": `FROM NODE AS n
 WHERE n._id IN (
   FROM EDGE AS e
   WHERE e.latency_ms > 30
   RETURN e._from
 )
-RETURN n LIMIT 50`;
-  },
+RETURN n LIMIT 50`,
   get "Участники по имени"() {
     return `FROM FRAGMENT AS f
 WHERE ANY(name IN COLLECT {
@@ -95,16 +91,14 @@ WHERE ANY(name IN COLLECT {
 } WHERE name = '${t("Банк")}')
 RETURN f LIMIT 50`;
   },
-  get "Медленные связи"() {
-    return `FROM FRAGMENT AS f
+  "Медленные связи": `FROM FRAGMENT AS f
 WITH f, COLLECT {
   FROM MEMBERS(f) AS m
   WHERE TYPEOF(m) = 'EDGE'
   RETURN m.latency_ms
 } AS times
 RETURN f._id, FILTER(t IN times WHERE t > 30) AS slow
-LIMIT 50`;
-  },
+LIMIT 50`,
 };
 const offline = window.savedResults;
 let graph,
@@ -195,12 +189,10 @@ $("run").onclick = () => run();
 async function fetchRows(text, parameters = "") {
   if (offline) {
     if (!Object.hasOwn(offline, text))
-      throw Error(
-        t("Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню."),
-      );
+      throw Error("Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню.");
     return offline[text];
   }
-  if (!activeConnection) throw Error(t("Сначала подключитесь к MetagraphDB."));
+  if (!activeConnection) throw Error("Сначала подключитесь к MetagraphDB.");
   return request("/query", activeConnection, queryBody(text, parameters), !!parameters);
 }
 async function run(fragmentId) {
@@ -233,8 +225,7 @@ async function run(fragmentId) {
     historyStack.push(response);
     showResult();
   } catch (e) {
-    $("error").textContent = e.message + (response ? t(" · Ниже показан предыдущий результат.") : "");
-    $("error").hidden = false;
+    showError(e, "", response ? " · Ниже показан предыдущий результат." : "");
   } finally {
     busy(false);
     $("run").classList.remove("busy");
@@ -318,8 +309,7 @@ async function openFragment(id, load = false) {
     source.closed.delete(source.focus);
     showResult();
   } catch (e) {
-    $("error").textContent = e.message;
-    $("error").hidden = false;
+    showError(e);
   } finally {
     busy(false);
   }
@@ -583,6 +573,16 @@ function busy(value) {
   readOnly.disabled = pending || forceReadOnly;
   $("run").disabled = $("examples").disabled = pending || !connected();
 }
+let currentError;
+function showError(error, prefix = "", suffix = "") {
+  const message = error.message;
+  currentError = () => {
+    $("error").textContent = t(prefix) + gatewayMessage(message) + t(suffix);
+  };
+  currentError();
+  $("error").hidden = false;
+}
+
 let currentStatus;
 function statusMessage(state, text, heading, hint, target = "") {
   currentStatus = () => {
@@ -595,6 +595,7 @@ function statusMessage(state, text, heading, hint, target = "") {
   $("mode").title = "";
 }
 function clearResults() {
+  currentError = undefined;
   response = graph = selected = positions = bounds = drag = undefined;
   historyStack = [];
   reportWrite();
@@ -630,7 +631,7 @@ async function request(path, target, text, json = false) {
   } catch {
     activeConnection = "";
     statusMessage("failed", "Нет связи", "Workspace недоступен", "Проверьте запуск сервиса.");
-    throw Error(t("Нет связи с Workspace. Если выполнялась запись, проверьте данные перед повтором."));
+    throw Error("Нет связи с Workspace. Если выполнялась запись, проверьте данные перед повтором.");
   }
   if (!res.ok) {
     const message = (await res.text()).trim();
@@ -638,15 +639,13 @@ async function request(path, target, text, json = false) {
       activeConnection = "";
       statusMessage("failed", "Нет связи", "Сервер недоступен", "Проверьте адрес и повторите подключение.");
     }
-    throw Error(gatewayMessage(message));
+    throw Error(message);
   }
   let result;
   try {
     result = await res.json();
   } catch {
-    throw Error(
-      t("Не удалось получить ответ сервера. Если выполнялась запись, проверьте данные перед повтором."),
-    );
+    throw Error("Не удалось получить ответ сервера. Если выполнялась запись, проверьте данные перед повтором.");
   }
   const write = res.headers.get("X-MDB-Write");
   if (write) result.write = JSON.parse(write);
@@ -661,7 +660,7 @@ async function connect() {
   statusMessage("waiting", "Проверка…", "Подключение к MetagraphDB", "Запрашиваем версию сервера");
   try {
     if (!target || /[^!-~]/.test(target))
-      throw Error(t("Укажите адрес в формате host:port или grpc://host:port."));
+      throw Error("Укажите адрес в формате host:port или grpc://host:port.");
     const info = await request("/connect", target);
     activeConnection = target;
     connection.value = target;
@@ -751,6 +750,7 @@ $("language").onchange = (event) => {
   updateParamsButton();
   accessHint();
   currentStatus?.();
+  if (!$("error").hidden) currentError?.();
   if (offline) $("mode").textContent = t("Демо · снимок");
   if (!authContext) $("loginButton").textContent = t("Вход");
   $("connect").textContent = activeConnection ? t("Переподключить")
@@ -776,7 +776,7 @@ async function start() {
   const supplied = url.get("connection");
   try {
     const config = await fetch("/config");
-    if (!config.ok) throw Error(t("Не удалось загрузить настройки Workspace"));
+    if (!config.ok) throw Error("Не удалось загрузить настройки Workspace");
     const defaults = await config.json();
     forceReadOnly = !!defaults.readOnly;
     connection.value = supplied || defaults.connection;
