@@ -12,8 +12,15 @@ permissions:
 jobs:
   test:
     name: Сервер и Workspace
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted", "coolify"]') }}
     steps:
+      - name: Подготовка раннера Coolify
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "Раннер Coolify — $RUNNER_NAME ($RUNNER_OS, $RUNNER_ARCH)"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential zstd
+          echo "GOMAXPROCS=2" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -38,7 +45,7 @@ jobs:
         run: node --test cmd/workspace/*.test.js
       - name: Тесты Go и покрытие
         run: |
-          go test -race -coverprofile=coverage.out ./...
+          go test -race -timeout 25m -coverprofile=coverage.out ./...
           go tool cover -func=coverage.out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
