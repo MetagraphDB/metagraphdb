@@ -1,133 +1,88 @@
-# Прослеживаемость серийных изделий
+# Управление мастер-данными (MDM) поставщиков
 
-[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english) · [Запуск в Workspace](../payment.md)
+[Загрузить данные](suppliers.md) · [Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english)
 
-Поставщик отзывает партию ячеек L42. Два завода установили их в аккумуляторы одной модели. У каждого аккумулятора есть серийный номер, у каждой отгрузки — накладная. В одной отгрузке могут оказаться изделия с ячейками из разных партий.
+Поставщик сменил склад возврата. В ERP и на портале уже указан WH-12, а служба поддержки по-прежнему видит в CRM склад WH-07. В заявке поставщика есть только номер карточки на портале — `P-0040`. Сотруднику нужно найти соответствующую запись в CRM и проверить адрес по договору.
 
-Партия — общий узел в справочнике обоих заводов. Серийное изделие включает её в свой состав. Отгрузка — ребро между заводом и складом, внутри которого лежат изделия из накладной. Сначала найдём все накладные с этой партией, затем выделим в них конкретные серийные номера.
+Одна мастер-запись объединяет три исходные карточки. В её фрагмент входит и подтверждённый факт со ссылкой на действующую редакцию договора. В этой модели приоритет имеет договор. Исходные значения сохраняются, поэтому расхождение можно проследить до конкретной системы.
 
-![Из четырёх накладных три включают изделия с ячейками L42. На центральном складе таких изделий два.](../brand/mdm.png)
+![У поставщика S-0040 договор V2-0040 указывает склад WH-12. Из трёх записей исправление требуется только в CRM.](../brand/mdm.png)
 
 ## English
 
-**Tracing serialized products across two plants**
+**Supplier master data management (MDM)**
 
-A supplier recalls cell lot L42. Two plants used it to assemble battery packs of the same model. Each pack contains a reference to its lot. Each shipment edge contains the packs on its manifest. Find the affected warehouses and give each one the serial numbers to inspect.
+A supplier reports a warehouse change using portal ID P-0040. Support needs the corresponding CRM ID. Each master record contains the original CRM, ERP and portal records alongside a fact backed by a contract revision. The contract determines the canonical warehouse. The import supplies the identity mappings and preserves conflicting values for review.
 
 <details>
 <summary>Diagram in English</summary>
 
-![Three manifests include L42 packs. Central received two of them.](../brand/mdm.en.png)
+![The contract specifies WH-12. Only CRM record C-0040 still lists WH-07.](../brand/mdm.en.png)
 
 </details>
 
-## Данные / Sample data
+## Запросы / Queries
 
-В [демобазе](../payment.md) выполните блок один раз. Затем запускайте запросы по отдельности. Все данные условные.
+[Загрузите справочник поставщиков](suppliers.md) один раз для всех трёх примеров. Запускайте запросы по отдельности в Workspace.
 
-Run this block once in the [demo database](../payment.md#english), then run each query separately. All data is fictional.
+[Load the supplier data](suppliers.md#english) once for all three examples. Run the queries separately in Workspace.
 
-<details>
-<summary>Показать блок записи / Show the WRITE block</summary>
+### От номера на портале к мастер-записи
 
-```text
-WRITE {
-  CREATE NODE AS lot41 SET cell_lot = 'L41';
-  CREATE NODE AS lot42 SET cell_lot = 'L42';
-  CREATE NODE AS lot43 SET cell_lot = 'L43';
-  CREATE NODE AS plantEast SET factory = 'East';
-  CREATE NODE AS plantWest SET factory = 'West';
-  CREATE NODE AS depotPort SET warehouse = 'Port';
-  CREATE NODE AS depotCentral SET warehouse = 'Central';
-  CREATE NODE AS depotSouth SET warehouse = 'South';
-  CREATE NODE AS pack00 SET pack_id = 'E-11', sku = 'B80';
-  CREATE FRAGMENT FOR pack00 AS f_pack00;
-  ADD lot41 TO f_pack00;
-  CREATE NODE AS pack01 SET pack_id = 'E-12', sku = 'B80';
-  CREATE FRAGMENT FOR pack01 AS f_pack01;
-  ADD lot42 TO f_pack01;
-  CREATE EDGE FROM plantEast TO depotPort AS ship0 SET manifest = 'S1';
-  CREATE FRAGMENT FOR ship0 AS f_ship0;
-  ADD pack00 TO f_ship0; ADD pack01 TO f_ship0;
-  CREATE NODE AS pack10 SET pack_id = 'W-21', sku = 'B80';
-  CREATE FRAGMENT FOR pack10 AS f_pack10;
-  ADD lot42 TO f_pack10;
-  CREATE NODE AS pack11 SET pack_id = 'W-22', sku = 'B80';
-  CREATE FRAGMENT FOR pack11 AS f_pack11;
-  ADD lot42 TO f_pack11;
-  CREATE NODE AS pack12 SET pack_id = 'W-23', sku = 'B80';
-  CREATE FRAGMENT FOR pack12 AS f_pack12;
-  ADD lot43 TO f_pack12;
-  CREATE EDGE FROM plantWest TO depotCentral AS ship1 SET manifest = 'S2';
-  CREATE FRAGMENT FOR ship1 AS f_ship1;
-  ADD pack10 TO f_ship1; ADD pack11 TO f_ship1; ADD pack12 TO f_ship1;
-  CREATE NODE AS pack20 SET pack_id = 'W-31', sku = 'B80';
-  CREATE FRAGMENT FOR pack20 AS f_pack20;
-  ADD lot43 TO f_pack20;
-  CREATE NODE AS pack21 SET pack_id = 'W-32', sku = 'B80';
-  CREATE FRAGMENT FOR pack21 AS f_pack21;
-  ADD lot43 TO f_pack21;
-  CREATE EDGE FROM plantWest TO depotSouth AS ship2 SET manifest = 'S3';
-  CREATE FRAGMENT FOR ship2 AS f_ship2;
-  ADD pack20 TO f_ship2; ADD pack21 TO f_ship2;
-  CREATE NODE AS pack30 SET pack_id = 'E-41', sku = 'B80';
-  CREATE FRAGMENT FOR pack30 AS f_pack30;
-  ADD lot41 TO f_pack30;
-  CREATE NODE AS pack31 SET pack_id = 'E-42', sku = 'B80';
-  CREATE FRAGMENT FOR pack31 AS f_pack31;
-  ADD lot42 TO f_pack31;
-  CREATE EDGE FROM plantEast TO depotSouth AS ship3 SET manifest = 'S4';
-  CREATE FRAGMENT FOR ship3 AS f_ship3;
-  ADD pack30 TO f_ship3; ADD pack31 TO f_ship3;
-  RETURN lot42
-}
-```
-
-</details>
-
-## Накладные для проверки
-
-**Find affected manifests.**
+Resolve portal ID P-0040 to the supplier ID.
 
 ```text
-FROM NODE AS lot WHERE lot.cell_lot = 'L42'
-MATCH FRAGMENT f CONTAINING lot TRANSITIVELY WITH DEPTH AS d
-WHERE d = 2
-RETURN EDGE(f._owner).manifest AS shipment,
-       NODE(EDGE(f._owner)._to).warehouse AS depot
-ORDER BY shipment
+FROM NODE AS p WHERE p.ref_code = 'P-0040'
+MATCH FRAGMENT card CONTAINING p DIRECTLY
+RETURN NODE(card._owner).supplier_id AS vendor
 ```
 
-| shipment | depot |
-| --- | --- |
-| S1 | Port |
-| S2 | Central |
-| S4 | South |
+| vendor |
+| --- |
+| S-0040 |
 
-В накладной S2 два затронутых изделия. Обратный обход возвращает общий фрагмент отгрузки один раз.
+Обратный поиск находит фрагмент, в который входит карточка портала. Его владелец — поставщик.
 
-## Серийные номера для каждого склада
+### Сверка карточек
 
-**List the individual packs to inspect.**
+Read the original identifiers and warehouse values side by side.
 
 ```text
-FROM NODE AS depotNode WHERE depotNode.warehouse IS NOT NULL
-MATCH (depotNode)<-[s]-(factory) WHERE s.manifest IS NOT NULL
-MATCH MEMBER NODE pack IN FRAGMENT FRAGMENT_BY_ID(s._fragment)
-MATCH MEMBER NODE lot IN FRAGMENT FRAGMENT_BY_ID(pack._fragment)
-WHERE lot.cell_lot = 'L42'
-RETURN depotNode.warehouse AS depot, s.manifest AS shipment,
-       pack.pack_id AS serial
-ORDER BY depot, serial
+FROM NODE AS v WHERE v.supplier_id = 'S-0040'
+MATCH MEMBER NODE rec IN FRAGMENT FRAGMENT_BY_ID(v._fragment)
+WHERE rec.app IS NOT NULL
+RETURN rec.app AS system_name, rec.ref_code AS record_id, rec.depot AS depot
+ORDER BY system_name
 ```
 
-| depot | shipment | serial |
+| system_name | record_id | depot |
 | --- | --- | --- |
-| Central | S2 | W-21 |
-| Central | S2 | W-22 |
-| Port | S1 | E-12 |
-| South | S4 | E-42 |
+| CRM | C-0040 | WH-07 |
+| ERP | E-0040 | WH-12 |
+| Portal | P-0040 | WH-12 |
 
-Переход через каждый аккумулятор сохраняет оба номера из S2. На склад South пришли две накладные, но изделия из S3 собраны на ячейках L43.
+Исправить нужно запись `C-0040`. Проверить [пункт договора, из которого взят WH-12](knowledge.md), можно в том же графе.
 
-[Другие модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [MDB Query](../query.md)
+### Масштаб расхождения
+
+Count suppliers with a mismatch by source system.
+
+```text
+FROM NODE AS v WHERE v.supplier_id IS NOT NULL
+MATCH MEMBER NODE rec IN FRAGMENT FRAGMENT_BY_ID(v._fragment)
+MATCH MEMBER NODE fact IN FRAGMENT FRAGMENT_BY_ID(v._fragment)
+WHERE rec.app IS NOT NULL AND fact.return_site IS NOT NULL
+  AND rec.depot <> fact.return_site
+RETURN rec.app AS system_name, COUNT(DISTINCT v._id) AS vendors
+GROUP BY system_name
+```
+
+| system_name | vendors |
+| --- | --- |
+| CRM | 200 |
+
+В 200 карточках CRM остался прежний склад. Чтобы получить список для исправления, замените последние две строки на `RETURN rec.ref_code AS record_id, rec.depot AS before_site, fact.return_site AS after_site`.
+
+Соответствие идентификаторов задаётся на этапе загрузки. Запрос не объединяет организации по сходству названий. Обновление CRM выполняет интеграция.
+
+[Управление доступом](access.md) · [MDM](mdm.md) · [База знаний для ИИ](knowledge.md) · [MDB Query](../query.md)

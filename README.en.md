@@ -4,53 +4,58 @@
 
 MetagraphDB is an open-source, general-purpose metagraph database. **A node or a directed edge can contain a graph of its own.** We call it a fragment. Fragments can nest and share nodes and edges.
 
-[Run the network example](docs/systems/backbone.md#english) · [Documentation in Russian](docs/README.md) · [MDB Query](docs/query.md) · [Docker](docs/getting-started.md#docker) · [Русский](README.md)
+[Run the example](docs/systems/suppliers.md#english) · [Documentation in Russian](docs/README.md) · [MDB Query](docs/query.md) · [Docker](docs/getting-started.md#docker) · [Русский](README.md)
 
 ## What can you build with MetagraphDB?
 
-[Backbone network](docs/systems/backbone.md#english) · [Manufacturing](docs/systems/mdm.md#english) · [Cloud infrastructure](docs/systems/release.md#english) · [AI assistant](docs/systems/knowledge.md#english) · [Migration atlas](docs/systems/biology.md#english) · [Research networks](docs/systems/social.md#english)
+[Access management](docs/systems/access.md#english) · [Master data](docs/systems/mdm.md#english) · [AI knowledge base](docs/systems/knowledge.md#english) · [Networks](docs/systems/backbone.md#english) · [Cloud](docs/systems/release.md#english) · [Bird migration](docs/systems/biology.md#english)
 
-### Two carriers, one bridge
+A retailer moves returns from WH-07 to WH-12. Its portal, ERP and CRM each use their own supplier IDs. Support staff and an AI assistant need to give customers the correct address. [Load one sample graph](docs/systems/suppliers.md#english) with **1,000 suppliers, 3,000 source records and 2,000 saved replies** to explore all three systems.
 
-A network operator is about to disconnect every cable on a bridge for repairs. **Which cities need a temporary route?** Each of the 1,000 cities has two circuits from different carriers. The service map alone makes every city look covered.
+### Identity and access management (IAM)
 
-[![Both northern circuits use the bridge. East has a backup through a tunnel.](docs/brand/twin.en.png)](docs/systems/backbone.md#english)
+Anna can change the return warehouse on the supplier portal. While covering a shift, she can also approve changes in ERP. The two records belong to the same supplier. Anna can now approve her own change.
 
-Each circuit is an edge. Its fragment records the cable and the crossing it uses. North (`city-0000`) loses both circuits. East (`city-0001`) keeps its tunnel route.
+[![Anna can edit P-0040 via Buyers and approve E-0040 via Duty. Both records belong to S-0040.](docs/brand/access.en.png)](docs/systems/access.md#english)
 
-[Load the 2,000 circuits in Workspace](docs/systems/backbone.md#english). Start at the bridge and find every fragment that contains it. The edge that owns each fragment identifies the city and the circuit’s role. Keep cities that lose both roles.
+[Audit the grants](docs/systems/access.md#english). The conflict affects **100 suppliers**. Assigning approvals to a separate review team removes the conflict and preserves Anna’s editing rights.
+
+### Master data management (MDM)
+
+A supplier reports a problem with portal record P-0040. Its master record groups the original records from all three systems and links the current warehouse to the contract that specifies it.
+
+[![The contract specifies WH-12. Only CRM record C-0040 still lists WH-07.](docs/brand/mdm.en.png)](docs/systems/mdm.md#english)
+
+[Reconcile the records](docs/systems/mdm.md#english). The support team needs to update C-0040 in CRM. Across the retailer, **200 CRM records** still point to the old warehouse.
+
+### A knowledge base for an AI assistant
+
+A customer needs to return an item. A saved chat reply sends them to WH-07. The website says WH-12. Each reply edge contains the facts and sources the assistant used at the time.
+
+[![Chat reply A-0040 cites V1-0040. The current web reply cites V2-0040 and points to WH-12.](docs/brand/knowledge.en.png)](docs/systems/knowledge.md#english)
+
+This [MDB Query](docs/systems/knowledge.md#english) retrieves the warehouse and the supporting clause from the supplier’s master record.
 
 ```text
-FROM NODE AS bridge WHERE bridge.access_point = 'Bridge'
-MATCH FRAGMENT f CONTAINING bridge DIRECTLY
-RETURN EDGE(f._owner).circuit AS city,
-       COUNT(DISTINCT EDGE(f._owner).path_role) AS lost
-GROUP BY city HAVING lost = 2
-ORDER BY city
-LIMIT 5
+FROM NODE AS v WHERE v.supplier_id = 'S-0040'
+MATCH MEMBER EDGE proof IN FRAGMENT FRAGMENT_BY_ID(v._fragment)
+WHERE proof.evidence = 'returns' AND NODE(proof._to).in_force = true
+RETURN NODE(proof._from).return_site AS depot, NODE(proof._to).clause AS source_id
 ```
 
-| city | lost |
-| --- | ---: |
-| city-0000 | 2 |
-| city-0004 | 2 |
-| city-0008 | 2 |
-| city-0012 | 2 |
-| city-0016 | 2 |
+| depot | source_id |
+| --- | --- |
+| WH-12 | V2-0040 |
 
-These are the first five of **250 cities** in the generated data. [Reroute their backups](docs/systems/backbone.md#english) to the rail crossing and repeat the query. The list is now empty.
-
-[Inspect the four-city model](docs/systems/twin.md#english) · [Run the full example](docs/systems/backbone.md#english)
+The application can cite V2-0040 in the next reply. An audit of saved evidence finds **250 published chat replies** that still use the old terms.
 
 ### Other applications
 
-| System | What the graph captures |
+| System | Task |
 | --- | --- |
-| [Battery recall](docs/systems/mdm.md#english) | Shipments contain serialized packs. Packs contain references to cell lots. Trace one recalled lot to individual packs across three warehouses. |
+| [Backbone network](docs/systems/backbone.md#english) | Check 2,000 circuits before a bridge closure. Find the 250 cities that would lose both routes. [Inspect four cities](docs/systems/twin.md#english). |
 | [Cloud deployments](docs/systems/release.md#english) | Regional deployments share service builds. Withdrawing one base image affects two builds and four live deployments. |
-| [Airline knowledge base](docs/systems/knowledge.md#english) | Each assistant response holds a graph of claims and sources. When the baggage allowance drops from 23 to 20 kg, editors can locate outdated replies in three languages. |
 | [Bird migration atlas](docs/systems/biology.md#english) | Flight edges contain sequences of stopovers. One shared river delta connects tracks across two flyways and multiple seasons. |
-| [Research collaboration](docs/systems/social.md#english) | A paper by three institutes appears in three partner reports. The consortium counts it once while preserving all three collaborations. |
 
 [11 short MDB Query examples](docs/examples/README.md#english) · [Start the demo](docs/payment.md#english)
 
@@ -70,6 +75,6 @@ The [built-in demo](docs/payment.md#english) shows a shop and its bank. Expand t
 
 **Transactions and storage.** A single [transaction](docs/transactions.md) can update a service and its dependencies together. The leader syncs its local [Pebble](docs/operations.md) log before acknowledging a write. [Replication](docs/replication.md) is asynchronous, so a manual failover to a lagging replica can lose acknowledged writes. With role-based access enabled, direct client requests to the leader.
 
-**Application access.** Applications run the same queries as Workspace through [gRPC API v2](docs/grpc.md). Replace `'Bridge'` with `$name` in the network query to pass the crossing name as a [parameter](docs/query-parameters.md). In Workspace, enter `{"name":{"stringValue":"Bridge"}}` in the «Параметры» field.
+**Application access.** Applications run the same queries as Workspace through [gRPC API v2](docs/grpc.md). Replace `'S-0040'` with `$vendor` in the knowledge base query to pass the supplier ID as a [parameter](docs/query-parameters.md). In Workspace, enter `{"vendor":{"stringValue":"S-0040"}}` in the «Параметры» field.
 
 [Build from source](docs/getting-started.md) · [Contribute](CONTRIBUTING.md#english) · [Report a bug](https://github.com/MetagraphDB/metagraphdb/issues/new) · [Release notes](docs/release-5.6.1.md) · [Apache 2.0](LICENSE)
