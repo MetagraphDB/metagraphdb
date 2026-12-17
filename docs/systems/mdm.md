@@ -1,88 +1,204 @@
-# Управление мастер-данными (MDM) поставщиков
+# Управление мастер-данными промышленного каталога (MDM)
 
-[Загрузить данные](suppliers.md) · [Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english)
+[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [Загрузка данных](#загрузка-данных) · [English](#english)
 
-Поставщик сменил склад возврата. В ERP и на портале уже указан WH-12, а служба поддержки по-прежнему видит в CRM склад WH-07. В заявке поставщика есть только номер карточки на портале — `P-0040`. Сотруднику нужно найти соответствующую запись в CRM и проверить адрес по договору.
+Производитель ведёт линейки оборудования, спецификации изделий и справочник комплектующих. Конструкторы описывают детали в PLM, заводы используют собственные коды ERP. Каталог связывает эти коды, хранит исходные и эталонные характеристики, показывает применяемость деталей и позволяет оценить масштаб изменения спецификации.
 
-Одна мастер-запись объединяет три исходные карточки. В её фрагмент входит и подтверждённый факт со ссылкой на действующую редакцию договора. В этой модели приоритет имеет договор. Исходные значения сохраняются, поэтому расхождение можно проследить до конкретной системы.
+**Узел серии содержит модели изделий. Внутри каждой модели — её состав.** У двух моделей разные корпуса, но один и тот же двигатель. В узле двигателя хранится граф соответствий между записями PLM и ERP. Обе спецификации включают этот узел целиком.
 
-![У поставщика S-0040 договор V2-0040 указывает склад WH-12. Из трёх записей исправление требуется только в CRM.](../brand/mdm.png)
+![В серию F-0042 входят два насоса с разными корпусами. В пересечении их спецификаций находятся уплотнение X и двигатель M-0042 со связанными записями PLM и ERP.](../brand/mdm.png)
+
+В каталоге **1 000 серий, 2 000 моделей насосов, 1 000 типов двигателей и два типа уплотнений**. Двигатель общий для двух моделей одной серии. Уплотнение встречается сразу во многих сериях. Узлы обозначают типы деталей в справочнике. У каждого физического экземпляра изделия может быть свой серийный номер.
+
+Загрузчик задаёт соответствие кодов и выбирает мощность из PLM как эталон. Исходная характеристика ERP остаётся доступной для проверки. Система сопоставления записей и правила приоритета источников находятся на стороне приложения.
 
 ## English
 
-**Supplier master data management (MDM)**
+**Industrial master data management**
 
-A supplier reports a warehouse change using portal ID P-0040. Support needs the corresponding CRM ID. Each master record contains the original CRM, ERP and portal records alongside a fact backed by a contract revision. The contract determines the canonical warehouse. The import supplies the identity mappings and preserves conflicting values for review.
+An industrial catalogue reconciles product families, bills of materials and part identifiers from engineering and manufacturing. A family node contains product nodes. Each product owns a bill of materials. Two products can include the very same motor node, which in turn contains the mapping between PLM and ERP records. This supports identity resolution, source reconciliation and where-used analysis across product families.
 
 <details>
 <summary>Diagram in English</summary>
 
-![The contract specifies WH-12. Only CRM record C-0040 still lists WH-07.](../brand/mdm.en.png)
+![Two pumps in F-0042 share seal X and motor M-0042. The motor contains the PLM and ERP source records.](../brand/mdm.en.png)
 
 </details>
 
-## Запросы / Queries
+The sample has 1,000 families, 2,000 pump models, 1,000 motor types and two seal types. Shared components represent catalogue entries. The import supplies the identity mappings and uses PLM power ratings as the reference while retaining the original ERP values.
 
-[Загрузите справочник поставщиков](suppliers.md) один раз для всех трёх примеров. Запускайте запросы по отдельности в Workspace.
+## Загрузка данных
 
-[Load the supplier data](suppliers.md#english) once for all three examples. Run the queries separately in Workspace.
+Это самостоятельный пример с синтетическими данными. Для него достаточно [демосервера и Workspace](../payment.md#запуск) и Python 3 со стандартной библиотекой. Примеры из других разделов загружать не нужно.
 
-### От номера на портале к мастер-записи
+Start a fresh [demo and Workspace](../payment.md#english). This example uses synthetic data and runs independently. Expand the setup below. Run the first block once. Replace the two IDs in the Python 3 snippet with the returned values in column order. Paste the JSON output into the Workspace parameters field. Run the batch once, clear the field and run the read queries separately.
 
-Resolve portal ID P-0040 to the supplier ID.
+<details>
+<summary>Подготовить граф в Workspace / Load the graph</summary>
+
+Создайте две общие записи уплотнений. Для каждой серии загрузчик создаст две модели и один двигатель. У двигателей с номером, кратным семи, мощность в ERP на 1 кВт выше эталона.
 
 ```text
-FROM NODE AS p WHERE p.ref_code = 'P-0040'
-MATCH FRAGMENT card CONTAINING p DIRECTLY
-RETURN NODE(card._owner).supplier_id AS vendor
+WRITE {
+  CREATE NODE AS sealX SET seal_id = 'X';
+  CREATE NODE AS sealY SET seal_id = 'Y';
+  RETURN sealX._id AS id_0, sealY._id AS id_1
+}
 ```
 
-| vendor |
+Скопируйте значения `id_0` и `id_1` из ответа в список `ids` в том же порядке. Запустите программу в Python 3. Скопируйте весь JSON в поле «Параметры» Workspace.
+
+```python
+import json
+
+ids = ["node-12:1", "node-13:1"]
+names = "series compact industrial motor erp plm small large".split()
+prefixes = "F A B M ERP PLM C D".split()
+cols = [{"name": k, "type": "QUERY_INPUT_TYPE_STRING"} for k in names]
+cols += [{"name": k, "type": "QUERY_INPUT_TYPE_INT64"} for k in ("rated", "local")]
+cols.append({"name": "shared_id", "type": "QUERY_INPUT_TYPE_GRAPH_ID"})
+rows = []
+for i in range(1000):
+    cells = [{"stringValue": f"{p}-{i:04d}"} for p in prefixes]
+    rated = [15, 22, 30, 45][i % 4]
+    local = rated if i % 7 else rated + 1
+    cells += [{"integerValue": str(v)} for v in (rated, local)]
+    cells.append({"graphId": ids[i % 2]})
+    rows.append({"values": cells})
+print(json.dumps({"families": {"rowBatch": {"columns": cols, "rows": rows}}}))
+```
+
+Выполните [пакетную запись](../write.md#пакетная-запись) один раз. В ответе будет 1 000 строк. Очистите поле «Параметры». Для повторной загрузки перезапустите демосервер и начните с первого блока. Повторная запись в прежнюю базу создаст дубликаты.
+
+```text
+WRITE FOR r IN $families {
+  CREATE NODE AS family SET series_id = r.series;
+  CREATE NODE AS pumpA SET sku = r.compact;
+  CREATE NODE AS pumpB SET sku = r.industrial;
+  CREATE NODE AS motor SET component_id = r.motor, power_kw = r.rated;
+  CREATE NODE AS erp SET source_system = 'ERP', external_code = r.erp, power_kw = r.local;
+  CREATE NODE AS plm SET source_system = 'PLM', external_code = r.plm, power_kw = r.rated;
+  CREATE EDGE FROM plm TO erp AS mapping SET link_type = 'same_component';
+  CREATE FRAGMENT FOR motor AS codes;
+  ADD erp TO codes; ADD plm TO codes; ADD mapping TO codes;
+  CREATE NODE AS bodyA SET casing = r.small;
+  CREATE NODE AS bodyB SET casing = r.large;
+  CREATE FRAGMENT FOR pumpA AS specA;
+  ADD motor TO specA; ADD bodyA TO specA;
+  CREATE FRAGMENT FOR pumpB AS specB;
+  ADD motor TO specB; ADD bodyB TO specB;
+  LET seal = NODE(r.shared_id);
+  ADD seal TO specA; ADD seal TO specB;
+  CREATE FRAGMENT FOR family AS catalog;
+  ADD pumpA TO catalog; ADD pumpB TO catalog;
+  RETURN family.series_id AS series_id
+}
+```
+
+</details>
+
+## Поиск эталонной записи по внешнему коду
+
+Resolve an ERP code to the canonical component and its power rating.
+
+```text
+FROM NODE AS erp WHERE erp.external_code = 'ERP-0042'
+MATCH FRAGMENT f CONTAINING erp DIRECTLY
+RETURN NODE(f._owner).component_id AS part, NODE(f._owner).power_kw AS kw
+```
+
+| part | kw |
+| --- | --- |
+| M-0042 | 30 |
+
+Карточка ERP входит во фрагмент двигателя. По владельцу фрагмента можно получить код детали и эталонную мощность.
+
+## Сопоставление источников
+
+Compare source identifiers and original ratings for one component.
+
+```text
+FROM NODE AS item WHERE item.component_id = 'M-0042'
+MATCH MEMBER NODE rec IN FRAGMENT FRAGMENT_BY_ID(item._fragment)
+RETURN rec.external_code AS source_id, rec.power_kw AS kw
+ORDER BY source_id
+```
+
+| source_id | kw |
+| --- | --- |
+| ERP-0042 | 31 |
+| PLM-0042 | 30 |
+
+В обеих системах описан один тип двигателя. В справочнике сохранены оба исходных значения.
+
+## Применяемость комплектующих
+
+Find every product that directly uses a component.
+
+```text
+FROM NODE AS motor WHERE motor.component_id = 'M-0042'
+MATCH FRAGMENT f CONTAINING motor DIRECTLY
+RETURN NODE(f._owner).sku AS product ORDER BY product
+```
+
+| product |
 | --- |
-| S-0040 |
+| A-0042 |
+| B-0042 |
 
-Обратный поиск находит фрагмент, в который входит карточка портала. Его владелец — поставщик.
+Обе спецификации ссылаются на один узел M-0042. Для поиска не нужны коды насосов.
 
-### Сверка карточек
+## Переход от заводского кода к серии
 
-Read the original identifiers and warehouse values side by side.
+Trace a source record through the component and the products to the family.
 
 ```text
-FROM NODE AS v WHERE v.supplier_id = 'S-0040'
-MATCH MEMBER NODE rec IN FRAGMENT FRAGMENT_BY_ID(v._fragment)
-WHERE rec.app IS NOT NULL
-RETURN rec.app AS system_name, rec.ref_code AS record_id, rec.depot AS depot
-ORDER BY system_name
+FROM NODE AS src WHERE src.external_code = 'ERP-0042'
+MATCH FRAGMENT f CONTAINING src TRANSITIVELY WITH DEPTH AS d
+WHERE d = 3
+RETURN NODE(f._owner).series_id AS series_id, d AS depth
 ```
 
-| system_name | record_id | depot |
-| --- | --- | --- |
-| CRM | C-0040 | WH-07 |
-| ERP | E-0040 | WH-12 |
-| Portal | P-0040 | WH-12 |
+| series_id | depth |
+| --- | --- |
+| F-0042 | 3 |
 
-Исправить нужно запись `C-0040`. Проверить [пункт договора, из которого взят WH-12](knowledge.md), можно в том же графе.
+На глубине 1 находится двигатель, на глубине 2 — две модели, на глубине 3 — серия. Обратный обход возвращает общий фрагмент серии один раз.
 
-### Масштаб расхождения
+## Контроль качества справочников
 
-Count suppliers with a mismatch by source system.
+Group discrepancies by source system for the entire catalogue.
 
 ```text
-FROM NODE AS v WHERE v.supplier_id IS NOT NULL
-MATCH MEMBER NODE rec IN FRAGMENT FRAGMENT_BY_ID(v._fragment)
-MATCH MEMBER NODE fact IN FRAGMENT FRAGMENT_BY_ID(v._fragment)
-WHERE rec.app IS NOT NULL AND fact.return_site IS NOT NULL
-  AND rec.depot <> fact.return_site
-RETURN rec.app AS system_name, COUNT(DISTINCT v._id) AS vendors
+FROM NODE AS motor WHERE motor.component_id IS NOT NULL
+MATCH MEMBER NODE rec IN FRAGMENT FRAGMENT_BY_ID(motor._fragment)
+WHERE rec.power_kw <> motor.power_kw
+RETURN rec.source_system AS system_name, COUNT(*) AS mismatches
 GROUP BY system_name
 ```
 
-| system_name | vendors |
+| system_name | mismatches |
 | --- | --- |
-| CRM | 200 |
+| ERP | 143 |
 
-В 200 карточках CRM остался прежний склад. Чтобы получить список для исправления, замените последние две строки на `RETURN rec.ref_code AS record_id, rec.depot AS before_site, fact.return_site AS after_site`.
+В 143 записях ERP мощность расходится с эталоном. При загрузке это расхождение было задано для номеров 0, 7, …, 994.
 
-Соответствие идентификаторов задаётся на этапе загрузки. Запрос не объединяет организации по сходству названий. Обновление CRM выполняет интеграция.
+## Оценка масштаба замены детали
 
-[Управление доступом](access.md) · [MDM](mdm.md) · [База знаний для ИИ](knowledge.md) · [MDB Query](../query.md)
+Count affected bills of materials and product families separately.
+
+```text
+FROM NODE AS seal WHERE seal.seal_id = 'X'
+MATCH FRAGMENT f CONTAINING seal TRANSITIVELY WITH DEPTH AS d
+RETURN d AS depth, COUNT(*) AS containers
+GROUP BY depth ORDER BY depth
+```
+
+| depth | containers |
+| --- | --- |
+| 1 | 1000 |
+| 2 | 500 |
+
+Уплотнение X входит в 1 000 спецификаций из 500 серий. Подсчёт по уровням позволяет отдельно планировать пересмотр моделей и выпуск новых редакций каталога.
+
+[Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md) · [Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb)

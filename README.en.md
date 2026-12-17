@@ -4,58 +4,57 @@
 
 MetagraphDB is an open-source, general-purpose metagraph database. **A node or a directed edge can contain a graph of its own.** We call it a fragment. Fragments can nest and share nodes and edges.
 
-[Run the example](docs/systems/suppliers.md#english) · [Documentation in Russian](docs/README.md) · [MDB Query](docs/query.md) · [Docker](docs/getting-started.md#docker) · [Русский](README.md)
+[Run the example](docs/payment.md#english) · [Documentation in Russian](docs/README.md) · [MDB Query](docs/query.md) · [Docker](docs/getting-started.md#docker) · [Русский](README.md)
 
 ## What can you build with MetagraphDB?
 
 [Access management](docs/systems/access.md#english) · [Master data](docs/systems/mdm.md#english) · [AI knowledge base](docs/systems/knowledge.md#english) · [Networks](docs/systems/backbone.md#english) · [Cloud](docs/systems/release.md#english) · [Bird migration](docs/systems/biology.md#english)
 
-A retailer moves returns from WH-07 to WH-12. Its portal, ERP and CRM each use their own supplier IDs. Support staff and an AI assistant need to give customers the correct address. [Load one sample graph](docs/systems/suppliers.md#english) with **1,000 suppliers, 3,000 source records and 2,000 saved replies** to explore all three systems.
+### Cloud identity and access management (IAM)
 
-### Identity and access management (IAM)
+An IAM system inventories employee and service permissions across an organization. Teams use it to trace inherited permissions, review exceptions and assess the impact of a policy change.
 
-Anna can change the return warehouse on the supplier portal. While covering a shift, she can also approve changes in ERP. The two records belong to the same supplier. Anna can now approve her own change.
+**Each effective access edge contains a graph of grants.** It records every path from an account to a resource. The same role grant can appear in many such graphs. Starting at that grant reveals the people and services that rely on it.
 
-[![Anna can edit P-0040 via Buyers and approve E-0040 via Duty. Both records belong to S-0040.](docs/brand/access.en.png)](docs/systems/access.md#english)
+[![The two read edges share a role grant. The employee also has an individual grant.](docs/brand/access.en.png)](docs/systems/access.md#english)
 
-[Audit the grants](docs/systems/access.md#english). The conflict affects **100 suppliers**. Assigning approvals to a separate review team removes the conflict and preserves Anna’s editing rights.
+[Explore permissions across 1,000 cloud projects](docs/systems/access.md#english)
 
-### Master data management (MDM)
+### Industrial master data management (MDM)
 
-A supplier reports a problem with portal record P-0040. Its master record groups the original records from all three systems and links the current warehouse to the contract that specifies it.
+Manufacturers reconcile engineering specifications, plant records and product catalogues. MDM connects part numbers across systems, preserves the source of each attribute and tracks where components are used.
 
-[![The contract specifies WH-12. Only CRM record C-0040 still lists WH-07.](docs/brand/mdm.en.png)](docs/systems/mdm.md#english)
+**A product node expands into its bill of materials.** Several products can include the same motor node. Inside the motor, a graph maps product lifecycle management (PLM) records to enterprise resource planning (ERP) records. Start with a plant part number and trace it back to every product and family that uses the part.
 
-[Reconcile the records](docs/systems/mdm.md#english). The support team needs to update C-0040 in CRM. Across the retailer, **200 CRM records** still point to the old warehouse.
+[![Two pumps in F-0042 share seal X and motor M-0042. The motor contains the PLM and ERP source records.](docs/brand/mdm.en.png)](docs/systems/mdm.md#english)
 
-### A knowledge base for an AI assistant
+[Browse 1,000 product families and 2,000 equipment models](docs/systems/mdm.md#english)
 
-A customer needs to return an item. A saved chat reply sends them to WH-07. The website says WH-12. Each reply edge contains the facts and sources the assistant used at the time.
+### Knowledge bases for AI assistants
 
-[![Chat reply A-0040 cites V1-0040. The current web reply cites V2-0040 and points to WH-12.](docs/brand/knowledge.en.png)](docs/systems/knowledge.md#english)
+Applications assemble context for different audiences, retrieve passages for language models, explain the sources behind an answer and identify material to review when a source changes.
 
-This [MDB Query](docs/systems/knowledge.md#english) retrieves the warehouse and the supporting clause from the supplier’s master record.
+**A context node holds a graph of facts. Each claim can contain its own evidence graph.** In a museum archive, a visitor guide and a curator need different facts about the same work. They share an attribution edge. Expand that edge to follow a citation from a catalogue entry to a passage in an archive volume.
 
-```text
-FROM NODE AS v WHERE v.supplier_id = 'S-0040'
-MATCH MEMBER EDGE proof IN FRAGMENT FRAGMENT_BY_ID(v._fragment)
-WHERE proof.evidence = 'returns' AND NODE(proof._to).in_force = true
-RETURN NODE(proof._from).return_site AS depot, NODE(proof._to).clause AS source_id
-```
+[![Guide and curator share one attribution edge. Its evidence graph connects the catalogue entry, quotation and archive volume.](docs/brand/knowledge.en.png)](docs/systems/knowledge.md#english)
 
-| depot | source_id |
-| --- | --- |
-| WH-12 | V2-0040 |
+[Trace 1,000 claims across 2,000 contexts](docs/systems/knowledge.md#english)
 
-The application can cite V2-0040 in the next reply. An audit of saved evidence finds **250 published chat replies** that still use the old terms.
+### Digital twins of telecommunications networks
 
-### Other applications
+Network operators plan redundancy, schedule maintenance and assess outages by linking the service map to the physical infrastructure.
 
-| System | Task |
-| --- | --- |
-| [Backbone network](docs/systems/backbone.md#english) | Check 2,000 circuits before a bridge closure. Find the 250 cities that would lose both routes. [Inspect four cities](docs/systems/twin.md#english). |
-| [Cloud deployments](docs/systems/release.md#english) | Regional deployments share service builds. Withdrawing one base image affects two builds and four live deployments. |
-| [Bird migration atlas](docs/systems/biology.md#english) | Flight edges contain sequences of stopovers. One shared river delta connects tracks across two flyways and multiple seasons. |
+**Each circuit edge contains a graph of its physical route.** All routes that cross a bridge share one bridge node. The operator can trace a single point of failure across contracts with different carriers.
+
+[![North loses both circuits. East keeps its tunnel route.](docs/brand/twin.en.png)](docs/systems/backbone.md#english)
+
+[Inspect four cities](docs/systems/twin.md#english) · [Check redundancy across 2,000 circuits](docs/systems/backbone.md#english)
+
+### And beyond
+
+In a [cloud platform](docs/systems/release.md#english), regional deployments share service builds. In a [bird migration atlas](docs/systems/biology.md#english), different flyways share stopover sites. The same model applies wherever an object or relationship has internal structure and parts of that structure participate in other graphs.
+
+Each example includes an independent synthetic dataset, a diagram, queries and expected results.
 
 [11 short MDB Query examples](docs/examples/README.md#english) · [Start the demo](docs/payment.md#english)
 
@@ -75,6 +74,6 @@ The [built-in demo](docs/payment.md#english) shows a shop and its bank. Expand t
 
 **Transactions and storage.** A single [transaction](docs/transactions.md) can update a service and its dependencies together. The leader syncs its local [Pebble](docs/operations.md) log before acknowledging a write. [Replication](docs/replication.md) is asynchronous, so a manual failover to a lagging replica can lose acknowledged writes. With role-based access enabled, direct client requests to the leader.
 
-**Application access.** Applications run the same queries as Workspace through [gRPC API v2](docs/grpc.md). Replace `'S-0040'` with `$vendor` in the knowledge base query to pass the supplier ID as a [parameter](docs/query-parameters.md). In Workspace, enter `{"vendor":{"stringValue":"S-0040"}}` in the «Параметры» field.
+**Application access.** Applications run the same queries as Workspace through [gRPC API v2](docs/grpc.md). Replace `'M-0042'` with `$motor_id` in the [where-used query](docs/systems/mdm.md#применяемость-комплектующих) to pass a part number as a [parameter](docs/query-parameters.md). In Workspace, enter `{"motor_id":{"stringValue":"M-0042"}}` in the «Параметры» field.
 
 [Build from source](docs/getting-started.md) · [Contribute](CONTRIBUTING.md#english) · [Report a bug](https://github.com/MetagraphDB/metagraphdb/issues/new) · [Release notes](docs/release-5.6.1.md) · [Apache 2.0](LICENSE)
