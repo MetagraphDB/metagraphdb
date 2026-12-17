@@ -1,6 +1,6 @@
 # Магистральная сеть связи
 
-[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english) · [Запуск в Workspace](../payment.md)
+[Все модели](README.md) · [English](#english) · [Запуск в Workspace](../payment.md)
 
 Оператор арендует основной и резервный каналы у разных поставщиков. Перед ремонтом моста нужно выяснить, какие города останутся без связи с центральным узлом, если работы затронут все кабели на мосту.
 
@@ -131,4 +131,4 @@ ORDER BY city
 
 [Повторить на 1 000 направлениях / Try 1,000 destinations](backbone.md)
 
-[Другие модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [MDB Query](../query.md)
+[Другие модели](README.md) · [All models](README.en.md) · [MDB Query](../query.md)

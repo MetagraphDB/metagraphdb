@@ -1,6 +1,6 @@
 # Анализ социальных сетей / Social Network Analysis
 
-[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english) · [Запуск / Setup](../payment.md) · [MDB Query](../query.md)
+[Все модели](README.md) · [English](#english) · [Запуск / Setup](../payment.md) · [MDB Query](../query.md)
 
 Две команды работают над Research и Design. В каком проекте вся переписка с партнёром проходит через Миру?
 
@@ -86,3 +86,5 @@ RETURN EDGE(f._owner).channel AS channel, NODE(e._from).person AS sender,
 | channel | sender | recipient |
 | --- | --- | --- |
 | Design | Sam | Ari |
+
+[Все модели](README.md) · [All models](README.en.md)

@@ -65,6 +65,6 @@ Both rows have the same `bank_id`. The two owners are the shop node and the paym
 
 ## Что попробовать дальше / Next steps
 
-[Выберите модель](../README.md#что-можно-построить-на-metagraphdb) или [короткий пример](examples/README.md). Их можно выполнять в той же демобазе. Для каждого примера выполните блок `WRITE` один раз. При повторной записи появятся новые объекты и число строк в ответе может измениться.
+[Выберите модель](systems/README.md) или [короткий пример](examples/README.md). Их можно выполнять в той же демобазе. Для каждого примера выполните блок `WRITE` один раз. При повторной записи появятся новые объекты и число строк в ответе может измениться.
 
-[Pick a model](../README.en.md#what-can-you-build-with-metagraphdb) or [try a short example](examples/README.md#english) in the same demo database. Run each example’s `WRITE` block only once. Repeating it creates more objects and can change the number of rows returned.
+[Pick a model](systems/README.en.md) or [try a short example](examples/README.md#english) in the same demo database. Run each example’s `WRITE` block only once. Repeating it creates more objects and can change the number of rows returned.

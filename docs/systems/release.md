@@ -1,6 +1,6 @@
 # Отзыв базового образа в трёх регионах
 
-[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english) · [Запуск в Workspace](../payment.md)
+[Все модели](README.md) · [English](#english) · [Запуск в Workspace](../payment.md)
 
 В реестре отозвали образ `runtime:17`. Команда платформы должна найти сервисы, которые надо пересобрать, и передать дежурным список действующих развёртываний по регионам. В истории остались и уже остановленные версии.
 
@@ -136,4 +136,4 @@ ORDER BY region, service
 
 На первом уровне находятся две сборки, на втором — шесть развёртываний. Два уже остановлены, остаются четыре.
 
-[Другие модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [MDB Query](../query.md)
+[Другие модели](README.md) · [All models](README.en.md) · [MDB Query](../query.md)
