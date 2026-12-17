@@ -711,9 +711,10 @@ $("loginButton").onclick = () => {
 $("signOut").onclick = () => { clearIdentity(); $("loginDialog").close(); };
 $("cancelLogin").onclick = () => $("loginDialog").close();
 $("loginDialog").onclose = () => { $("loginSecret").value = ""; };
+let allowHTTPLogin = false;
 $("loginForm").onsubmit = async (event) => {
   event.preventDefault();
-  if (!window.isSecureContext) {
+  if (!window.isSecureContext && !allowHTTPLogin) {
     $("loginHost").textContent = t("Откройте Workspace по HTTPS или на localhost");
     return;
   }
@@ -773,12 +774,14 @@ async function start() {
   $("connectionForm").hidden = false;
   $("access").hidden = $("paramsButton").hidden = false;
   const url = new URLSearchParams(location.search);
-  const supplied = url.get("connection");
   try {
     const config = await fetch("/config");
     if (!config.ok) throw Error("Не удалось загрузить настройки Workspace");
     const defaults = await config.json();
     forceReadOnly = !!defaults.readOnly;
+    allowHTTPLogin = !!defaults.allowHTTPLogin;
+    connection.readOnly = !!defaults.fixedConnection;
+    const supplied = connection.readOnly ? null : url.get("connection");
     connection.value = supplied || defaults.connection;
     loadAccess();
     if (["1", "true"].includes(url.get("readOnly"))) {

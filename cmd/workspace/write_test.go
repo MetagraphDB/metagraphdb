@@ -48,12 +48,12 @@ func postQuery(t *testing.T, handler http.Handler, text, params, mode string, wa
 func TestConnectionReadOnly(t *testing.T) {
 	db := &testDB{name: "demo"}
 	target := startDB(t, db)
-	handler := routes(addr, target, false)
+	handler := routes(addr, target, false, nil)
 	const text = "// comment\n wRiTe { CREATE NODE AS n; }"
 	postQuery(t, handler, text, "", "true", 403)
 	postQuery(t, handler, text, "", "invalid", 400)
 	postQuery(t, handler, "WRITE { DELETE NODE($id) CASCADE; }", `{"id":{"graphId":"node-1:1"}}`, "true", 403)
-	postQuery(t, routes(addr, target, true), text, "", "false", 403)
+	postQuery(t, routes(addr, target, true, nil), text, "", "false", 403)
 	if db.calls.Load() != 0 {
 		t.Fatal("read-only rejection reached the database")
 	}
@@ -82,7 +82,7 @@ func TestWorkspaceWrites(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	handler := routes(addr, startDB(t, &metadb.MetaDBService{Mdb: db}), false)
+	handler := routes(addr, startDB(t, &metadb.MetaDBService{Mdb: db}), false, nil)
 	rows := func(res *httptest.ResponseRecorder) []*pb.QueryRow {
 		t.Helper()
 		var response pb.QueryResponse
@@ -167,7 +167,7 @@ func TestWorkspaceCatalog(t *testing.T) {
 	}
 	defer db.Close()
 	target := startDB(t, &metadb.MetaDBService{Mdb: db})
-	handler := routes(addr, target, false)
+	handler := routes(addr, target, false, nil)
 	for _, q := range []string{"// test\n CREATE FUNCTION plusOne(x) AS x+1", "CREATE VIEW numbers AS FROM NODE AS n RETURN plusOne(n.qty) AS num", "WRITE { CREATE NODE AS n SET qty=plusOne(3); }"} {
 		postQuery(t, handler, q, "", "true", 403)
 		response := postQuery(t, handler, q, "", "", 200)
@@ -175,7 +175,7 @@ func TestWorkspaceCatalog(t *testing.T) {
 			t.Fatal("missing write report")
 		}
 	}
-	postQuery(t, routes(addr, target, true), "DROP VIEW numbers", "", "false", 403)
+	postQuery(t, routes(addr, target, true, nil), "DROP VIEW numbers", "", "false", 403)
 	response := postQuery(t, handler, "FROM VIEW(numbers) AS x RETURN [x.num, $items] AS result", `{"items":{"list":{"values":[{"integerValue":"42"}]}}}`, "true", 200)
 	var result pb.QueryResponse
 	if err := protojson.Unmarshal(response.Body.Bytes(), &result); err != nil {
@@ -194,8 +194,8 @@ func TestWorkspaceEntityTypes(t *testing.T) {
 	}
 	defer db.Close()
 	target := startDB(t, &metadb.MetaDBService{Mdb: db})
-	handler := routes(addr, target, false)
-	readOnly := routes(addr, target, true)
+	handler := routes(addr, target, false, nil)
+	readOnly := routes(addr, target, true, nil)
 	write := func(q string) {
 		t.Helper()
 		// Local parsing cannot resolve names from the server's catalog.

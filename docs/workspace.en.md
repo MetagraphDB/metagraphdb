@@ -34,6 +34,8 @@ Writes are enabled by default. The read-only checkbox covers the current address
 
 > **RBAC sign-in.** Enter the address and sign in with your username, password and optional domain. Use localhost or HTTPS. The authorization header stays in tab memory until sign-out, an address change or reload. Workspace uses TLS by default and checks the server name and certificate against the system trust store. For a [local database without certificates](domain-rules.en.md#running-locally-without-certificates), uncheck TLS at login. TLS failures never trigger a plaintext fallback. Restrict HTTP access and outbound connections. A fresh database without [RBAC](domain-rules.en.md) runs without authentication.
 
+Set `MDB_WORKSPACE_PUBLIC_URL` when running behind a reverse proxy, for example `http://workspace.example.org`. An `http://` URL allows sign-in over HTTP at that address. For `https://`, configure the certificate on the proxy. In this mode Workspace connects to the database configured by `MDB_WORKSPACE_CONNECTION`. Choose TLS for the database connection separately in the sign-in form.
+
 ## Explore the route
 
 Run the [route setup](model.en.md#create-a-route-in-one-transaction) once. Fetch the full graph in a separate query.

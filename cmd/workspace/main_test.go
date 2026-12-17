@@ -62,7 +62,7 @@ const read = "FROM NODE AS n RETURN n"
 func TestWorkspaceConnections(t *testing.T) {
 	a, b := &testDB{name: "first"}, &testDB{name: "second"}
 	first, second := startDB(t, a), startDB(t, b)
-	handler := routes(addr, first, false)
+	handler := routes(addr, first, false, nil)
 	req := httptest.NewRequest("GET", "/config", nil)
 	req.Host = "localhost:3000"
 	res := httptest.NewRecorder()
@@ -98,7 +98,7 @@ func TestWorkspaceConnections(t *testing.T) {
 }
 
 func TestLocalReadOnly(t *testing.T) {
-	handler := routes(addr, "localhost:8000", true)
+	handler := routes(addr, "localhost:8000", true, nil)
 	for _, tc := range []struct {
 		path, text, host, header, target string
 		want                             int
@@ -125,7 +125,7 @@ func TestLocalReadOnly(t *testing.T) {
 
 func TestWorkspaceAuthTransport(t *testing.T) {
 	db := &testDB{name: "secure"}
-	handler := routes(addr, startDB(t, db), false)
+	handler := routes(addr, startDB(t, db), false, nil)
 	for _, tc := range []struct {
 		tls  string
 		want int
@@ -145,5 +145,53 @@ func TestWorkspaceAuthTransport(t *testing.T) {
 	}
 	if db.calls.Load() != 1 {
 		t.Fatal("unexpected cleartext retry")
+	}
+}
+
+func TestWorkspacePublicURL(t *testing.T) {
+	for _, tc := range []struct {
+		address   string
+		httpLogin bool
+	}{
+		{"http://workspace.example.org", true},
+		{"https://workspace.example.org", false},
+	} {
+		t.Run(tc.address, func(t *testing.T) {
+			publicURL, err := parsePublicURL(tc.address)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := startDB(t, &testDB{})
+			handler := routes(addr, target, false, publicURL)
+
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, tc.address+"/config", nil))
+			var cfg map[string]any
+			if err := json.Unmarshal(res.Body.Bytes(), &cfg); res.Code != 200 || err != nil ||
+				cfg["allowHTTPLogin"] != tc.httpLogin || cfg["fixedConnection"] != true {
+				t.Fatalf("config: %d %s", res.Code, res.Body.String())
+			}
+
+			for _, request := range []struct {
+				host, origin, target string
+				want                 int
+			}{
+				{publicURL.Host, tc.address, target, 200},
+				{publicURL.Host, tc.address, "db.other:8000", 403},
+				{publicURL.Host, "http://other.example.org", target, 403},
+				{"other.example.org", tc.address, target, 403},
+			} {
+				req := httptest.NewRequest(http.MethodPost, "/connect", nil)
+				req.Host = request.host
+				req.Header.Set("Origin", request.origin)
+				req.Header.Set("X-MDB-Browser", "1")
+				req.Header.Set("X-MDB-Connection", request.target)
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, req)
+				if res.Code != request.want {
+					t.Errorf("%+v: got %d %s", request, res.Code, res.Body.String())
+				}
+			}
+		})
 	}
 }
