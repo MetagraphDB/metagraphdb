@@ -16,7 +16,7 @@ services:
       context: .
       dockerfile: cmd/workspace/Dockerfile
     environment:
-      MDB_WORKSPACE_CONNECTION: metagraphdb:8000
+      MDB_WORKSPACE_CONNECTION: grpc://metagraphdb:8000
       MDB_WORKSPACE_PUBLIC_URL: ${MDB_WORKSPACE_PUBLIC_URL:?}
     expose:
       - "3000"

@@ -41,7 +41,7 @@ func main() {
 		}
 		connection = net.JoinHostPort("localhost", strconv.Itoa(cfg.System.Port))
 	}
-	target, err := parseConnection(connection)
+	target, connectionTLS, err := parseConfiguredConnection(connection)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -49,7 +49,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := run(net.JoinHostPort(*host, strconv.Itoa(*port)), target, *readOnly, publicURL); err != nil {
+	// In local Workspace, grpc:// has historically been an alias for host:port.
+	if publicURL == nil && connectionTLS == "false" {
+		connectionTLS = ""
+	}
+	options := workspaceOptions{publicURL: publicURL, connectionTLS: connectionTLS}
+	if err := run(net.JoinHostPort(*host, strconv.Itoa(*port)), target, *readOnly, options); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -71,7 +76,28 @@ func parsePublicURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func routes(addr, target string, readOnly bool, publicURL *url.URL) http.Handler {
+// An explicit scheme configures the transport for the default database.
+func parseConfiguredConnection(raw string) (address, tlsMode string, err error) {
+	raw = strings.TrimSpace(raw)
+	switch {
+	case strings.HasPrefix(raw, "grpc://"):
+		tlsMode = "false"
+		raw = strings.TrimPrefix(raw, "grpc://")
+	case strings.HasPrefix(raw, "grpcs://"):
+		tlsMode = "true"
+		raw = strings.TrimPrefix(raw, "grpcs://")
+	}
+	address, err = parseTCPAddress(raw)
+	return address, tlsMode, err
+}
+
+type workspaceOptions struct {
+	publicURL     *url.URL
+	connectionTLS string
+}
+
+func routes(addr, target string, readOnly bool, options workspaceOptions) http.Handler {
+	publicURL := options.publicURL
 	ui, err := fs.Sub(files, "web")
 	if err != nil {
 		panic(err)
@@ -81,12 +107,12 @@ func routes(addr, target string, readOnly bool, publicURL *url.URL) http.Handler
 	mux.HandleFunc("GET /config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
-			"connection": target, "readOnly": readOnly, "fixedConnection": publicURL != nil,
+			"connection": target, "connectionTLS": options.connectionTLS, "readOnly": readOnly, "fixedConnection": publicURL != nil,
 			"allowHTTPLogin": publicURL != nil && publicURL.Scheme == "http" && strings.EqualFold(r.Host, publicURL.Host),
 		})
 	})
-	mux.HandleFunc("POST /connect", gateway(target, true, readOnly))
-	mux.HandleFunc("POST /query", gateway(target, false, readOnly))
+	mux.HandleFunc("POST /connect", gateway(target, true, readOnly, options.connectionTLS))
+	mux.HandleFunc("POST /query", gateway(target, false, readOnly, options.connectionTLS))
 	_, port, _ := net.SplitHostPort(addr)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		publicHost := publicURL != nil && strings.EqualFold(r.Host, publicURL.Host)
@@ -111,8 +137,8 @@ func routes(addr, target string, readOnly bool, publicURL *url.URL) http.Handler
 	})
 }
 
-func run(addr, target string, readOnly bool, publicURL *url.URL) error {
-	server := http.Server{Addr: addr, Handler: routes(addr, target, readOnly, publicURL), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+func run(addr, target string, readOnly bool, options workspaceOptions) error {
+	server := http.Server{Addr: addr, Handler: routes(addr, target, readOnly, options), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Printf("MetagraphDB Workspace  http://%s  gRPC %s", addr, target)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

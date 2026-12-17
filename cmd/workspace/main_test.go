@@ -62,7 +62,7 @@ const read = "FROM NODE AS n RETURN n"
 func TestWorkspaceConnections(t *testing.T) {
 	a, b := &testDB{name: "first"}, &testDB{name: "second"}
 	first, second := startDB(t, a), startDB(t, b)
-	handler := routes(addr, first, false, nil)
+	handler := routes(addr, first, false, workspaceOptions{})
 	req := httptest.NewRequest("GET", "/config", nil)
 	req.Host = "localhost:3000"
 	res := httptest.NewRecorder()
@@ -98,7 +98,7 @@ func TestWorkspaceConnections(t *testing.T) {
 }
 
 func TestLocalReadOnly(t *testing.T) {
-	handler := routes(addr, "localhost:8000", true, nil)
+	handler := routes(addr, "localhost:8000", true, workspaceOptions{})
 	for _, tc := range []struct {
 		path, text, host, header, target string
 		want                             int
@@ -125,7 +125,7 @@ func TestLocalReadOnly(t *testing.T) {
 
 func TestWorkspaceAuthTransport(t *testing.T) {
 	db := &testDB{name: "secure"}
-	handler := routes(addr, startDB(t, db), false, nil)
+	handler := routes(addr, startDB(t, db), false, workspaceOptions{})
 	for _, tc := range []struct {
 		tls  string
 		want int
@@ -162,7 +162,7 @@ func TestWorkspacePublicURL(t *testing.T) {
 				t.Fatal(err)
 			}
 			target := startDB(t, &testDB{})
-			handler := routes(addr, target, false, publicURL)
+			handler := routes(addr, target, false, workspaceOptions{publicURL: publicURL})
 
 			res := httptest.NewRecorder()
 			handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, tc.address+"/config", nil))
@@ -193,5 +193,33 @@ func TestWorkspacePublicURL(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestConfiguredConnectionTransport(t *testing.T) {
+	target := startDB(t, &testDB{})
+	for _, tc := range []struct {
+		scheme, header, wantTLS string
+		wantStatus              int
+	}{
+		{"grpc://", "true", "false", http.StatusOK},
+		{"grpcs://", "false", "true", http.StatusBadGateway},
+		{"", "false", "", http.StatusOK},
+	} {
+		address, tlsMode, err := parseConfiguredConnection(tc.scheme + target)
+		if err != nil || address != target || tlsMode != tc.wantTLS {
+			t.Fatalf("connection %q: %q %q %v", tc.scheme, address, tlsMode, err)
+		}
+		handler := routes(addr, address, false, workspaceOptions{connectionTLS: tlsMode})
+		req := httptest.NewRequest(http.MethodPost, "/connect", nil)
+		req.Host = addr
+		req.Header.Set("X-MDB-Browser", "1")
+		req.Header.Set("X-MDB-Connection", target)
+		req.Header.Set("X-MDB-TLS", tc.header)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != tc.wantStatus {
+			t.Errorf("connection %q: got %d %s", tc.scheme, res.Code, res.Body.String())
+		}
 	}
 }

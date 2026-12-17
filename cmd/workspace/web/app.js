@@ -701,8 +701,13 @@ function clearIdentity() {
 }
 connection.oninput = clearIdentity;
 $("loginTLS").onchange = () => { $("tlsWarning").hidden = $("loginTLS").checked; };
+let configuredConnection = "";
+let configuredTLS = "";
 $("loginButton").onclick = () => {
-  $("loginTLS").checked = authContext?.headers["X-MDB-TLS"] !== "false";
+  const currentTarget = connection.value.trim();
+  const tlsMode = currentTarget === configuredConnection ? configuredTLS : "";
+  $("loginTLS").disabled = !!tlsMode;
+  $("loginTLS").checked = (tlsMode || authContext?.headers["X-MDB-TLS"]) !== "false";
   $("loginTLS").onchange();
   $("loginHost").textContent = connection.value.trim();
   $("signOut").hidden = !authContext;
@@ -782,7 +787,9 @@ async function start() {
     allowHTTPLogin = !!defaults.allowHTTPLogin;
     connection.readOnly = !!defaults.fixedConnection;
     const supplied = connection.readOnly ? null : url.get("connection");
-    connection.value = supplied || defaults.connection;
+    configuredConnection = defaults.connection;
+    configuredTLS = defaults.connectionTLS || "";
+    connection.value = supplied || configuredConnection;
     loadAccess();
     if (["1", "true"].includes(url.get("readOnly"))) {
       readOnly.checked = true;
