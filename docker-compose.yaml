@@ -1,0 +1,28 @@
+services:
+  metagraphdb:
+    build: .
+    environment:
+      MDB_SYSTEM_HOST: 0.0.0.0
+      MDB_SECURITY_ENABLED: "true"
+      MDB_SECURITY_TLS_ENABLED: "false"
+      MDB_ADMIN_USER: ${MDB_ADMIN_USER:-admin}
+      MDB_ADMIN_PASSWORD: ${MDB_ADMIN_PASSWORD:?}
+    volumes:
+      - metagraphdb-data:/var/lib/metagraphdb
+    restart: unless-stopped
+
+  workspace:
+    build:
+      context: .
+      dockerfile: cmd/workspace/Dockerfile
+    environment:
+      MDB_WORKSPACE_CONNECTION: grpc://metagraphdb:8000
+      MDB_WORKSPACE_PUBLIC_URL: ${MDB_WORKSPACE_PUBLIC_URL:?}
+    expose:
+      - "3000"
+    depends_on:
+      - metagraphdb
+    restart: unless-stopped
+
+volumes:
+  metagraphdb-data:

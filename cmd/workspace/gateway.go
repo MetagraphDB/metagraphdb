@@ -33,7 +33,10 @@ var errAddress = errors.New("Укажите адрес MetagraphDB в форма
 
 // Only accept a TCP endpoint. Do not pass resolver URIs or credentials to gRPC.
 func parseConnection(raw string) (string, error) {
-	address := strings.TrimPrefix(strings.TrimSpace(raw), "grpc://")
+	return parseTCPAddress(strings.TrimPrefix(strings.TrimSpace(raw), "grpc://"))
+}
+
+func parseTCPAddress(address string) (string, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || len(host) == 0 || len(host) > 253 {
 		return "", errAddress
@@ -189,7 +192,7 @@ func writeSummary(plan *query.WritePlan) string {
 	return string(data)
 }
 
-func gateway(defaultTarget string, metadata, forceReadOnly bool) http.HandlerFunc {
+func gateway(defaultTarget string, metadata, forceReadOnly bool, configuredTLS string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-MDB-Browser") != "1" {
 			http.Error(w, "Откройте Workspace", http.StatusForbidden)
@@ -220,7 +223,11 @@ func gateway(defaultTarget string, metadata, forceReadOnly bool) http.HandlerFun
 		// Authentication still defaults to TLS. Never retry a failed TLS
 		// connection with a cleartext credential.
 		useTLS := auth != "" || domain != ""
-		switch r.Header.Get("X-MDB-TLS") {
+		tlsMode := r.Header.Get("X-MDB-TLS")
+		if target == defaultTarget && configuredTLS != "" {
+			tlsMode = configuredTLS
+		}
+		switch tlsMode {
 		case "true":
 			useTLS = true
 		case "false":

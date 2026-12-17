@@ -701,8 +701,13 @@ function clearIdentity() {
 }
 connection.oninput = clearIdentity;
 $("loginTLS").onchange = () => { $("tlsWarning").hidden = $("loginTLS").checked; };
+let configuredConnection = "";
+let configuredTLS = "";
 $("loginButton").onclick = () => {
-  $("loginTLS").checked = authContext?.headers["X-MDB-TLS"] !== "false";
+  const currentTarget = connection.value.trim();
+  const tlsMode = currentTarget === configuredConnection ? configuredTLS : "";
+  $("loginTLS").disabled = !!tlsMode;
+  $("loginTLS").checked = (tlsMode || authContext?.headers["X-MDB-TLS"]) !== "false";
   $("loginTLS").onchange();
   $("loginHost").textContent = connection.value.trim();
   $("signOut").hidden = !authContext;
@@ -711,9 +716,10 @@ $("loginButton").onclick = () => {
 $("signOut").onclick = () => { clearIdentity(); $("loginDialog").close(); };
 $("cancelLogin").onclick = () => $("loginDialog").close();
 $("loginDialog").onclose = () => { $("loginSecret").value = ""; };
+let allowHTTPLogin = false;
 $("loginForm").onsubmit = async (event) => {
   event.preventDefault();
-  if (!window.isSecureContext) {
+  if (!window.isSecureContext && !allowHTTPLogin) {
     $("loginHost").textContent = t("Откройте Workspace по HTTPS или на localhost");
     return;
   }
@@ -773,13 +779,17 @@ async function start() {
   $("connectionForm").hidden = false;
   $("access").hidden = $("paramsButton").hidden = false;
   const url = new URLSearchParams(location.search);
-  const supplied = url.get("connection");
   try {
     const config = await fetch("/config");
     if (!config.ok) throw Error("Не удалось загрузить настройки Workspace");
     const defaults = await config.json();
     forceReadOnly = !!defaults.readOnly;
-    connection.value = supplied || defaults.connection;
+    allowHTTPLogin = !!defaults.allowHTTPLogin;
+    connection.readOnly = !!defaults.fixedConnection;
+    const supplied = connection.readOnly ? null : url.get("connection");
+    configuredConnection = defaults.connection;
+    configuredTLS = defaults.connectionTLS || "";
+    connection.value = supplied || configuredConnection;
     loadAccess();
     if (["1", "true"].includes(url.get("readOnly"))) {
       readOnly.checked = true;
