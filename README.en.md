@@ -6,23 +6,39 @@ MetagraphDB is an open-source, general-purpose metagraph database. **A node or a
 
 [Run the demo](#quick-start) · [MDB Query](#mdb-query) · [Docs in Russian](docs/README.md) · [Models](docs/systems/README.en.md) · [Русский](README.md)
 
-## What happens inside a payment?
+## Two paths from the API to the bank
 
 <p align="center">
-  <img src="docs/brand/shop.en.png" width="620" alt="The shop graph. The Orders node contains a queue and an order database that updates the shared stock node. The 84 ms payment edge contains a 41 ms verification call. Both calls reach the same bank.">
+  <img src="docs/brand/shop.en.png" width="560" alt="One path runs from the API through Orders and Billing to the bank. The other enters the queue and database inside Orders, crosses the audit edge to Verification inside the payment edge, and reaches the same bank. The shop and Orders share the stock node.">
 </p>
 
-The shop graph contains two nested fragments. Inside the **Orders node**, the database syncs with the same stock system that the catalog queries. Inside the **payment edge**, the verification service calls the same bank as Billing.
+The API sends data directly to the queue inside the **Orders** node. The **audit** edge links the orders database to the verification service inside the **payment** edge. Both paths reach the same **Bank** node.
 
 ## Workspace
 
-Run `FROM METAGRAPH AS x RETURN x` in [Workspace](docs/workspace.md) on the [demo database](#quick-start). The demo uses Russian labels. Expand the shop (`Магазин`), then the orders node (`Заказы`) and the payment edge (`платёж`). Solid outlines mark expanded nodes and dashed outlines mark expanded edges.
+Run `FROM METAGRAPH AS x RETURN x` in [Workspace](docs/workspace.md) on the [demo database](#quick-start). The demo uses Russian labels. Expand the shop (`Магазин`), then the orders node (`Заказы`) and the payment edge (`платёж`).
 
 ![Workspace showing the shop graph with Orders and payment expanded. Stock and Bank each appear once.](docs/workspace.png)
 
 ## MDB Query
 
-**How long did card verification take?** Find the payment edge and read the edges in its fragment.
+**Path search.** A single `MATCH` finds both paths by following directed edges across fragment boundaries.
+
+```text
+FROM NODE AS api WHERE api.name = 'API'
+MATCH p = ACYCLIC (api)-->{1,4}(bank)
+WHERE bank.name = 'Банк'
+RETURN LENGTH(p) AS hops,
+       MAP(id IN NODES(p) | NODE(id).name) AS route
+ORDER BY hops
+```
+
+| hops | route |
+| ---: | --- |
+| 3 | API → Заказы → Оплата → Банк |
+| 4 | API → Очередь → Заказы БД → Проверка → Банк |
+
+**How long did card verification take?**
 
 ```text
 FROM EDGE AS payment
@@ -38,19 +54,7 @@ RETURN payment.latency_ms AS payment_ms,
 | ---: | --- | ---: |
 | 84 | проверка | 41 |
 
-**Which fragments contain the bank?** Start at the shared bank node (`Банк`) and look up the owners of both fragments.
-
-```text
-FROM NODE AS bank
-WHERE bank.name = 'Банк'
-MATCH FRAGMENT f CONTAINING bank DIRECTLY
-RETURN f._owner AS owner,
-       bank._id AS bank_id
-```
-
-Both rows have the same `bank_id`. One `owner` is the shop node and the other is the payment edge.
-
-[MDB Query reference](docs/query.md) · [Fragment membership and nesting](docs/fragments.md) · [11 short examples](docs/examples/README.md#english)
+[Which fragments contain the bank?](docs/payment.md#reverse) · [MDB Query reference](docs/query.md) · [Fragment membership and nesting](docs/fragments.md) · [11 short examples](docs/examples/README.md#english)
 
 ## Quick start
 

@@ -26,7 +26,35 @@ go run ./cmd/workspace -connection localhost:8011
 
 Install Git and Go 1.22.9. Run the [first command block](#запуск) in one terminal. If you already have the source, run only the last command from the repository root. In another terminal, open the same directory and run the second block.
 
-Visit [localhost:3000](http://localhost:3000). The shop graph is preloaded. Paste one query at a time into the editor and press Ctrl+Enter. Both payment queries are read-only. To reset the data, stop the demo server with Ctrl+C and start it again. Reloading the browser keeps your changes.
+Visit [localhost:3000](http://localhost:3000). The shop graph is preloaded. Paste one query at a time into the editor and press Ctrl+Enter. All queries on this page are read-only. To reset the data, stop the demo server with Ctrl+C and start it again. Reloading the browser keeps your changes.
+
+## От API до банка / From the API to the bank
+
+В демобазе есть два пути от API до банка. Запрос ищет [пути без повторения узлов](query-paths.md#acyclic) длиной до четырёх рёбер. `NODES(p)` возвращает идентификаторы узлов в порядке обхода, а `MAP` заменяет их именами.
+
+The demo has two paths from the API to the bank. This query finds paths of up to four directed edges without revisiting a node. `NODES(p)` returns node IDs in traversal order. `MAP` looks up their names.
+
+```text
+FROM NODE AS api WHERE api.name = 'API'
+MATCH p = ACYCLIC (api)-->{1,4}(bank)
+WHERE bank.name = 'Банк'
+RETURN LENGTH(p) AS hops,
+       MAP(id IN NODES(p) | NODE(id).name) AS route
+ORDER BY hops
+```
+
+| hops | route |
+| ---: | --- |
+| 3 | API → Заказы → Оплата → Банк |
+| 4 | API → Очередь → Заказы БД → Проверка → Банк |
+
+**Как путь пересекает границы фрагментов.** Ребро «передача» ведёт от API магазина к очереди внутри узла «Заказы». Из очереди ребро «запись» ведёт в базу заказов. Ребро «аудит» связывает эту базу с сервисом «Проверка» внутри ребра «платёж». Сервис обращается к тому же банку, что и «Оплата».
+
+В [демоданных](../cmd/workspace/demo/demo.mdb) ребро «аудит» создано между узлами разных фрагментов. Само ребро не входит ни в один из них. Обычный обход находит оба пути. Если ограничить поиск прямыми участниками фрагмента «Магазин» с помощью [`IN FRAGMENT`](fragments.md#поиск-внутри-фрагмента), останется только путь через «Заказы» и «Оплату».
+
+**How the path crosses fragments.** The API sends data directly to the queue inside Orders. The queue writes to the orders database. The audit edge links that database to the verification service inside the payment edge. Verification and Billing call the same bank.
+
+In the [demo data](../cmd/workspace/demo/demo.mdb), the audit edge connects nodes in different fragments and belongs to neither. A regular traversal finds both paths. Restrict the search to the direct members of the shop fragment with [`IN FRAGMENT`](fragments.md#поиск-внутри-фрагмента) and only the path through Orders and Billing remains.
 
 ## Внутри ребра / Inside the edge
 
