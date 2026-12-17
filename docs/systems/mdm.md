@@ -1,6 +1,6 @@
 # Управление мастер-данными промышленного каталога (MDM)
 
-[Все модели](README.md) · [Загрузка данных](#загрузка-данных) · [English](#english)
+[Все модели](README.md) · [Запуск](../payment.md) · [MDB Query](../query.md) · [English](mdm.en.md)
 
 Производитель ведёт линейки оборудования, спецификации изделий и справочник комплектующих. Конструкторы описывают детали в PLM, заводы используют собственные коды ERP. Каталог связывает эти коды, хранит исходные и эталонные характеристики, показывает применяемость деталей и позволяет оценить масштаб изменения спецификации.
 
@@ -12,29 +12,12 @@
 
 Загрузчик задаёт соответствие кодов и выбирает мощность из PLM как эталон. Исходная характеристика ERP остаётся доступной для проверки. Система сопоставления записей и правила приоритета источников находятся на стороне приложения.
 
-## English
-
-**Industrial master data management**
-
-An industrial catalogue reconciles product families, bills of materials and part identifiers from engineering and manufacturing. A family node contains product nodes. Each product owns a bill of materials. Two products can include the very same motor node, which in turn contains the mapping between PLM and ERP records. This supports identity resolution, source reconciliation and where-used analysis across product families.
-
-<details>
-<summary>Diagram in English</summary>
-
-![Two pumps in F-0042 share seal X and motor M-0042. The motor contains the PLM and ERP source records.](../brand/mdm.en.png)
-
-</details>
-
-The sample has 1,000 families, 2,000 pump models, 1,000 motor types and two seal types. Shared components represent catalogue entries. The import supplies the identity mappings and uses PLM power ratings as the reference while retaining the original ERP values.
-
 ## Загрузка данных
 
 Это самостоятельный пример с синтетическими данными. Для него достаточно [демосервера и Workspace](../payment.md#запуск) и Python 3 со стандартной библиотекой. Примеры из других разделов загружать не нужно.
 
-Start a fresh [demo and Workspace](../payment.md#english). This example uses synthetic data and runs independently. Expand the setup below. Run the first block once. Replace the two IDs in the Python 3 snippet with the returned values in column order. Paste the JSON output into the Workspace parameters field. Run the batch once, clear the field and run the read queries separately.
-
 <details>
-<summary>Подготовить граф в Workspace / Load the graph</summary>
+<summary>Подготовить граф в Workspace</summary>
 
 Создайте две общие записи уплотнений. Для каждой серии загрузчик создаст две модели и один двигатель. У двигателей с номером, кратным семи, мощность в ERP на 1 кВт выше эталона.
 
@@ -99,8 +82,6 @@ WRITE FOR r IN $families {
 
 ## Поиск эталонной записи по внешнему коду
 
-Resolve an ERP code to the canonical component and its power rating.
-
 ```text
 FROM NODE AS erp WHERE erp.external_code = 'ERP-0042'
 MATCH FRAGMENT f CONTAINING erp DIRECTLY
@@ -114,8 +95,6 @@ RETURN NODE(f._owner).component_id AS part, NODE(f._owner).power_kw AS kw
 Карточка ERP входит во фрагмент двигателя. По владельцу фрагмента можно получить код детали и эталонную мощность.
 
 ## Сопоставление источников
-
-Compare source identifiers and original ratings for one component.
 
 ```text
 FROM NODE AS item WHERE item.component_id = 'M-0042'
@@ -133,8 +112,6 @@ ORDER BY source_id
 
 ## Применяемость комплектующих
 
-Find every product that directly uses a component.
-
 ```text
 FROM NODE AS motor WHERE motor.component_id = 'M-0042'
 MATCH FRAGMENT f CONTAINING motor DIRECTLY
@@ -150,8 +127,6 @@ RETURN NODE(f._owner).sku AS product ORDER BY product
 
 ## Переход от заводского кода к серии
 
-Trace a source record through the component and the products to the family.
-
 ```text
 FROM NODE AS src WHERE src.external_code = 'ERP-0042'
 MATCH FRAGMENT f CONTAINING src TRANSITIVELY WITH DEPTH AS d
@@ -166,8 +141,6 @@ RETURN NODE(f._owner).series_id AS series_id, d AS depth
 На глубине 1 находится двигатель, на глубине 2 — две модели, на глубине 3 — серия. Обратный обход возвращает общий фрагмент серии один раз.
 
 ## Контроль качества справочников
-
-Group discrepancies by source system for the entire catalogue.
 
 ```text
 FROM NODE AS motor WHERE motor.component_id IS NOT NULL
@@ -185,8 +158,6 @@ GROUP BY system_name
 
 ## Оценка масштаба замены детали
 
-Count affected bills of materials and product families separately.
-
 ```text
 FROM NODE AS seal WHERE seal.seal_id = 'X'
 MATCH FRAGMENT f CONTAINING seal TRANSITIVELY WITH DEPTH AS d
@@ -201,4 +172,4 @@ GROUP BY depth ORDER BY depth
 
 Уплотнение X входит в 1 000 спецификаций из 500 серий. Подсчёт по уровням позволяет отдельно планировать пересмотр моделей и выпуск новых редакций каталога.
 
-[Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md) · [Все модели](README.md) · [All models](README.en.md)
+[Все модели](README.md) · [Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md)

@@ -1,6 +1,6 @@
 # Списки, словари и кванторы
 
-[Справочник MDB Query](query.md) · [UNWIND](query-pipeline.md#unwind) · [Подзапросы](query-subqueries.md) · [Множества](query-sets.md)
+[Справочник MDB Query](query.md) · [UNWIND](query-pipeline.md#unwind) · [Подзапросы](query-subqueries.md) · [Множества](query-sets.md) · [English](query-lambdas.en.md)
 
 [Литералы](#списки-и-словари) · [Параметры](#параметры-коллекций) · [Кванторы](#any-all-none-и-single) · [FILTER и MAP](#filter-и-map) · [REDUCE](#reduce) · [FLATTEN](#flatten) · [DISTINCT](#distinct-и-list_distinct)
 

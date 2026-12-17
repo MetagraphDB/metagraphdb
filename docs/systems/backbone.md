@@ -1,6 +1,6 @@
 # Магистральная сеть на 1 000 направлений
 
-[Как устроена модель](twin.md) · [Пакетная запись](../write.md#пакетная-запись) · [English](#english)
+[Все модели](README.md) · [Запуск](../payment.md) · [MDB Query](../query.md) · [Малая модель](twin.md) · [Пакетная запись](../write.md#пакетная-запись) · [English](backbone.en.md)
 
 У оператора 1 000 пар каналов. Для каждой пары в реестре записано, где проходят основной и резервный кабели. Выведем число направлений, которые потеряют оба пути при отключении моста.
 
@@ -8,24 +8,16 @@
 
 ![Оба северных канала идут по мосту. Восточный резерв проложен в тоннеле.](../brand/twin.png)
 
-## English
-
-Start a fresh [demo](../payment.md#english) and run the first block. Copy the four returned IDs into the Python 3 snippet in column order. Paste its JSON output into the Workspace parameters field. Run the batch once and clear the field. Each of the 2,000 circuit edges now contains a cable connected to one of three shared crossings.
-
-The diagram shows two of the 1,000 destinations. North (`city-0000`) loses both circuits. East (`city-0001`) keeps its backup. The first read counts the cities that need a bypass. The second lists the first five. To test a different plan, start a fresh demo and replace the first pair `(bridge, bridge)` with `(bridge, rail)`. The count should drop from 250 to zero.
-
-![North loses both circuits. East keeps its tunnel route.](../brand/twin.en.png)
-
 ## 1. Создайте общий узел связи и три перехода
 
 Запустите [новую демобазу](../payment.md). Вставьте в Workspace первый запрос.
 
 ```text
 WRITE {
-  CREATE NODE AS hub SET site_id = 'HQ';
-  CREATE NODE AS bridge SET access_point = 'Bridge';
-  CREATE NODE AS tunnel SET access_point = 'Tunnel';
-  CREATE NODE AS rail SET access_point = 'Rail';
+  CREATE NODE AS hub SET site_id = 'Центр';
+  CREATE NODE AS bridge SET access_point = 'Мост';
+  CREATE NODE AS tunnel SET access_point = 'Тоннель';
+  CREATE NODE AS rail SET access_point = 'Железная дорога';
   RETURN hub._id AS hub_id, bridge._id AS bridge_id,
          tunnel._id AS tunnel_id, rail._id AS rail_id
 }
@@ -62,12 +54,12 @@ WRITE FOR r IN $routes {
   LET first = NODE(r.primary_id);
   LET second = NODE(r.backup_id);
   CREATE NODE AS dest SET site_id = r.code;
-  CREATE EDGE FROM origin TO dest AS a SET circuit = r.code, path_role = 'main';
-  CREATE EDGE FROM origin TO dest AS b SET circuit = r.code, path_role = 'backup';
-  CREATE NODE AS primaryCable SET fiber_role = 'main';
-  CREATE NODE AS backupCable SET fiber_role = 'backup';
-  CREATE EDGE FROM primaryCable TO first AS spanA SET link_kind = 'crosses';
-  CREATE EDGE FROM backupCable TO second AS spanB SET link_kind = 'crosses';
+  CREATE EDGE FROM origin TO dest AS a SET circuit = r.code, path_role = 'основной';
+  CREATE EDGE FROM origin TO dest AS b SET circuit = r.code, path_role = 'резервный';
+  CREATE NODE AS primaryCable SET fiber_role = 'основной';
+  CREATE NODE AS backupCable SET fiber_role = 'резервный';
+  CREATE EDGE FROM primaryCable TO first AS spanA SET link_kind = 'пересекает';
+  CREATE EDGE FROM backupCable TO second AS spanB SET link_kind = 'пересекает';
   CREATE FRAGMENT FOR a AS fa;
   ADD primaryCable TO fa; ADD spanA TO fa; ADD first TO fa;
   CREATE FRAGMENT FOR b AS fb;
@@ -83,7 +75,7 @@ WRITE FOR r IN $routes {
 ```text
 FROM EDGE AS link WHERE link.circuit IS NOT NULL
 MATCH MEMBER NODE x IN FRAGMENT FRAGMENT_BY_ID(link._fragment)
-WHERE x.access_point = 'Bridge'
+WHERE x.access_point = 'Мост'
 WITH link.circuit AS city, COUNT(DISTINCT link.path_role) AS lost
 GROUP BY city HAVING lost = 2
 RETURN COUNT(*) AS disconnected
@@ -100,7 +92,7 @@ RETURN COUNT(*) AS disconnected
 Теперь пойдём от узла моста к фрагментам, в которые он входит. Владелец каждого фрагмента — ребро канала. Выведем первые пять городов, для которых нужно заранее проложить обходной путь. Чтобы получить весь список, уберите `LIMIT 5`.
 
 ```text
-FROM NODE AS bridge WHERE bridge.access_point = 'Bridge'
+FROM NODE AS bridge WHERE bridge.access_point = 'Мост'
 MATCH FRAGMENT f CONTAINING bridge DIRECTLY
 RETURN EDGE(f._owner).circuit AS city,
        COUNT(DISTINCT EDGE(f._owner).path_role) AS lost
@@ -119,4 +111,4 @@ LIMIT 5
 
 **Проверка плана работ.** В новой демобазе повторите опыт. В списке `pairs` замените первую пару `(bridge, bridge)` на `(bridge, rail)`. Так резервные кабели у этих 250 городов пройдут по железнодорожному переходу. Счётчик должен показать 0, а список городов будет пустым.
 
-[Все модели](README.md) · [All models](README.en.md)
+[Все модели](README.md) · [Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md)

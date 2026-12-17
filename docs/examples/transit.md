@@ -1,16 +1,14 @@
-# Транспорт / Public transit
+# Транспорт
 
-[Все примеры / All examples](README.md) · [Запуск / Setup](../payment.md)
+[Все примеры](README.md) · [Запуск](../payment.md) · [Каталог моделей](../systems/README.md) · [English](transit.en.md)
 
 ## Какие маршруты используют закрытый перегон?
 
 Каждый маршрут содержит остановки и направленные перегоны. Два маршрута проходят по общему участку A → B. Обратный рейс B → A использует другое ребро.
 
-**Which lines use the closed track segment?** Two lines share A → B. The reverse service connects the same stops using a different edge.
+### 1. Данные
 
-### 1. Данные / Sample data
-
-Выполните блок один раз в демобазе. / Run this block once in the demo database.
+Выполните блок один раз в демобазе.
 
 ```text
 WRITE {
@@ -33,7 +31,7 @@ WRITE {
 }
 ```
 
-### 2. Запрос / Query
+### 2. Запрос
 
 ```text
 FROM EDGE AS section WHERE section.segment = 'AB'
@@ -42,7 +40,7 @@ RETURN NODE(f._owner).line_code AS line
 ORDER BY line
 ```
 
-### 3. Результат / Result
+### 3. Результат
 
 | line |
 | --- |

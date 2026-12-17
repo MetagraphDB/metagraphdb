@@ -1,41 +1,33 @@
-# Анализ социальных сетей / Social Network Analysis
+# Анализ социальных сетей
 
-[Все модели](README.md) · [English](#english) · [Запуск / Setup](../payment.md) · [MDB Query](../query.md)
+[Все модели](README.md) · [Запуск](../payment.md) · [MDB Query](../query.md) · [English](social.en.md)
 
-Две команды работают над Research и Design. В каком проекте вся переписка с партнёром проходит через Миру?
+У студии и лаборатории два проекта, «Исследование» и «Дизайн». В каком проекте вся переписка с партнёром проходит через Миру?
 
-В программе Atlas между Studio и Lab идут два ребра, по одному на проект. Внутри каждого ребра хранится граф контактов. Узел Миры входит в оба графа, узел Сэма — только в Design.
+В программе «Атлас» команды связаны двумя рёбрами, по одному на проект. Внутри каждого ребра хранится граф контактов. Узел Миры входит в оба графа, узел Сэма — только в «Дизайне».
 
-![Анализ социальных сетей / Social Network Analysis](../brand/social.png)
+![Мира общается с Ли в проекте «Исследование». В проекте «Дизайн» с Ари общаются Мира и Сэм.](../brand/social.png)
 
-Аналитик сравнивает состав команд с фактическими контактами. Второй запрос исключает исходящие сообщения Миры из выборки. В модели остаётся контакт Сэма и Ари в Design. Такой срез показывает зависимость от участника в пределах записанных контактов.
+Аналитик сравнивает состав команд с фактическими контактами. Второй запрос исключает исходящие сообщения Миры из выборки. В модели остаётся контакт Сэма и Ари в проекте «Дизайн». Такой срез показывает зависимость от участника в пределах записанных контактов.
 
-## English
-
-Which project relies on Mira for every recorded exchange between Studio and Lab? Each project is an edge between the two organizations. Its fragment holds people and their exchanges. Both fragments share Mira’s node. Only Design includes Sam.
-
-An analyst compares team membership and observed exchanges. Filtering out Mira’s outgoing messages leaves a Design contact between Sam and Ari. This is a snapshot of recorded interactions.
-
-## Данные / Sample data
+## Данные
 
 Запустите демобазу и Workspace по [инструкции](../payment.md). Выполните блок `WRITE` один раз, затем каждый запрос отдельно. Все данные вымышлены.
 
-Start the [demo and Workspace](../payment.md#english). Execute the write block once, then run each read query separately. All data is fictional.
-
 ```text
 WRITE {
-  CREATE NODE AS a SET org = 'Studio';
-  CREATE NODE AS b SET org = 'Lab';
-  CREATE NODE AS x SET person = 'Mira';
-  CREATE NODE AS y SET person = 'Lee';
-  CREATE NODE AS z SET person = 'Ari';
-  CREATE NODE AS u SET person = 'Sam';
-  CREATE NODE AS project SET program = 'Atlas';
-  CREATE EDGE FROM a TO b AS p SET channel = 'Research';
-  CREATE EDGE FROM a TO b AS q SET channel = 'Design';
-  CREATE EDGE FROM x TO y AS e SET contact = 'review';
-  CREATE EDGE FROM x TO z AS e2 SET contact = 'brief';
-  CREATE EDGE FROM u TO z AS e3 SET contact = 'sync';
+  CREATE NODE AS a SET org = 'Студия';
+  CREATE NODE AS b SET org = 'Лаборатория';
+  CREATE NODE AS x SET person = 'Мира';
+  CREATE NODE AS y SET person = 'Ли';
+  CREATE NODE AS z SET person = 'Ари';
+  CREATE NODE AS u SET person = 'Сэм';
+  CREATE NODE AS project SET program = 'Атлас';
+  CREATE EDGE FROM a TO b AS p SET channel = 'Исследование';
+  CREATE EDGE FROM a TO b AS q SET channel = 'Дизайн';
+  CREATE EDGE FROM x TO y AS e SET contact = 'рецензия';
+  CREATE EDGE FROM x TO z AS e2 SET contact = 'задание';
+  CREATE EDGE FROM u TO z AS e3 SET contact = 'обсуждение';
   CREATE FRAGMENT FOR a AS f_a;
   ADD x TO f_a;
   ADD u TO f_a;
@@ -59,10 +51,10 @@ WRITE {
 }
 ```
 
-## С кем и по какому поводу общалась Мира? / Who heard from Mira and why?
+## С кем и по какому поводу общалась Мира?
 
 ```text
-FROM NODE AS person WHERE person.person = 'Mira'
+FROM NODE AS person WHERE person.person = 'Мира'
 MATCH (person)-[e]->(peer)
 MATCH FRAGMENT f CONTAINING e DIRECTLY
 RETURN peer.person AS colleague, e.contact AS contact
@@ -71,13 +63,13 @@ ORDER BY colleague
 
 | colleague | contact |
 | --- | --- |
-| Ari | brief |
-| Lee | review |
+| Ари | задание |
+| Ли | рецензия |
 
-## В каких проектах остаются контакты других участников? / Which projects retain exchanges from other senders?
+## В каких проектах остаются контакты других участников?
 
 ```text
-FROM EDGE AS e WHERE e.contact IS NOT NULL AND NODE(e._from).person <> 'Mira'
+FROM EDGE AS e WHERE e.contact IS NOT NULL AND NODE(e._from).person <> 'Мира'
 MATCH FRAGMENT f CONTAINING e DIRECTLY
 RETURN EDGE(f._owner).channel AS channel, NODE(e._from).person AS sender,
        NODE(e._to).person AS recipient
@@ -85,6 +77,6 @@ RETURN EDGE(f._owner).channel AS channel, NODE(e._from).person AS sender,
 
 | channel | sender | recipient |
 | --- | --- | --- |
-| Design | Sam | Ari |
+| Дизайн | Сэм | Ари |
 
-[Все модели](README.md) · [All models](README.en.md)
+[Все модели](README.md) · [Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md)

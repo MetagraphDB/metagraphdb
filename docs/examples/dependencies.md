@@ -1,16 +1,14 @@
-# Зависимости ПО / Software dependencies
+# Зависимости ПО
 
-[Все примеры / All examples](README.md) · [Запуск / Setup](../payment.md)
+[Все примеры](README.md) · [Запуск](../payment.md) · [Каталог моделей](../systems/README.md) · [English](dependencies.en.md)
 
 ## Как сборка получила конкретную версию библиотеки?
 
 В сборку `checkout` входят прямые и транзитивные зависимости. В графе пакетов путь от `checkout` к `codec@1.2` проходит через `client@3`. Соседняя ветка ведёт к другой версии codec.
 
-**How did a library enter the build?** The checkout build contains direct and transitive dependencies. The path to codec@1.2 goes through client@3. The other branch uses a different version.
+### 1. Данные
 
-### 1. Данные / Sample data
-
-Выполните блок один раз в демобазе. / Run this block once in the demo database.
+Выполните блок один раз в демобазе.
 
 ```text
 WRITE {
@@ -30,7 +28,7 @@ WRITE {
 }
 ```
 
-### 2. Запрос / Query
+### 2. Запрос
 
 ```text
 FROM NODE AS build WHERE build.artifact = 'checkout-linux'
@@ -41,8 +39,8 @@ WHERE lib.pkg = 'codec@1.2'
 RETURN via.pkg AS dependency
 ```
 
-### 3. Результат / Result
+### 3. Результат
 
 | dependency |
 | --- |
-| client@3 |
+| `client@3` |

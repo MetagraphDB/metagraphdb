@@ -1,6 +1,6 @@
 # Результат, сортировка и страницы
 
-[Справочник MDB Query](query.md) · [Источники](read.md) · [Данные для примеров](model.md#маршрут-в-одной-транзакции)
+[Справочник MDB Query](query.md) · [Источники](read.md) · [Данные для примеров](model.md#маршрут-в-одной-транзакции) · [English](query-results.en.md)
 
 [RETURN](#return) · [DISTINCT](#distinct) · [ORDER BY](#order-by) · [LIMIT и OFFSET](#limit-и-offset) · [Курсор](#продолжение-по-ключу)
 

@@ -1,6 +1,6 @@
 # MATCH. Фиксированные шаблоны связей
 
-[Справочник MDB Query](query.md) · [Чтение](read.md) · [Обходы и кратчайшие пути](query-paths.md)
+[Справочник MDB Query](query.md) · [Чтение](read.md) · [Обходы и кратчайшие пути](query-paths.md) · [English](paths.en.md)
 
 | Задача | Конструкция |
 |---|---|

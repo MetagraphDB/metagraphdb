@@ -1,55 +1,71 @@
 // Templates only populate the editor. Mutations always need an explicit run.
 const writeExamples = {
   "Создать узел": {
-    text: `WRITE {
+    get text() {
+      return `WRITE {
   CREATE NODE AS a;
   RETURN a;
-}`,
+}`;
+    },
   },
   "Создать маршрут": {
-    text: `WRITE {
-  CREATE NODE AS a SET a.name = 'Москва';
-  CREATE NODE AS b SET b.name = 'Казань';
+    get text() {
+      return `WRITE {
+  CREATE NODE AS a SET a.name = '${t("Москва")}';
+  CREATE NODE AS b SET b.name = '${t("Казань")}';
   CREATE EDGE FROM a TO b AS e SET
-    e.name = 'Маршрут', e.distance = 820, e.duration = duration('12h');
+    e.name = '${t("Маршрут")}', e.distance = 820, e.duration = duration('12h');
   RETURN a, e, b
-}`,
+}`;
+    },
   },
   "Создать пакет узлов": {
-    text: `WRITE FOR r IN $rows {
+    get text() {
+      return `WRITE FOR r IN $rows {
   CREATE NODE AS n SET n.name = r.city, n.active = true;
   RETURN n, n.name AS city
-}`,
-    params: `{
+}`;
+    },
+    get params() {
+      return `{
   "rows": {"rowBatch": {
     "columns": [{"name":"city","type":"QUERY_INPUT_TYPE_STRING"}],
     "rows": [
-      {"values":[{"stringValue":"Самара"}]},
-      {"values":[{"stringValue":"Уфа"}]}
+      {"values":[{"stringValue":"${t("Самара")}"}]},
+      {"values":[{"stringValue":"${t("Уфа")}"}]}
     ]
   }}
-}`,
+}`;
+    },
   },
   "Обновить атрибут": {
-    text: `WRITE {
+    get text() {
+      return `WRITE {
   LET n = NODE($id);
   UPDATE n SET n.name = $name;
   RETURN n, n.name AS name
-}`,
-    params: `{
+}`;
+    },
+    get params() {
+      return `{
   "id": {"graphId":"node-1:1"},
-  "name": {"stringValue":"Новое имя"}
-}`,
+  "name": {"stringValue":"${t("Новое имя")}"}
+}`;
+    },
   },
   "Создать фрагмент": {
-    text: `WRITE {
+    get text() {
+      return `WRITE {
   CREATE NODE AS ownerNode;
   CREATE FRAGMENT FOR ownerNode WITH MEMBERS $members AS f;
   RETURN ownerNode, f
-}`,
-    params: `{
+}`;
+    },
+    get params() {
+      return `{
   "members": {"graphIds":{"ids":["node-1:1","node-2:1"]}}
-}`,
+}`;
+    },
   },
 };
 
@@ -71,9 +87,12 @@ function loadAccess() {
   } catch {}
   readOnly.checked = forceReadOnly || saved;
   readOnly.disabled = forceReadOnly;
+  accessHint();
+}
+function accessHint() {
   $("access").title = forceReadOnly
-    ? "Запись запрещена при запуске Workspace"
-    : "Действует для этого адреса в текущей вкладке";
+    ? t("Запись запрещена при запуске Workspace")
+    : t("Действует для этого адреса в текущей вкладке");
 }
 readOnly.onchange = () => {
   try {
@@ -86,7 +105,7 @@ function paramsVisible(visible) {
   $("paramsButton").setAttribute("aria-expanded", String(visible));
 }
 function updateParamsButton() {
-  $("paramsButton").textContent = params.value.trim() ? "Параметры •" : "Параметры";
+  $("paramsButton").textContent = params.value.trim() ? t("Параметры •") : t("Параметры");
 }
 function setParams(value = "") {
   params.value = value;
@@ -101,10 +120,10 @@ function queryBody(text, parameters) {
   if (!parameters) return text;
   try {
     const input = JSON.parse(parameters);
-    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Ожидается объект JSON.");
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error(t("Ожидается объект JSON."));
   } catch (err) {
     paramsVisible(true);
-    throw Error("Проверьте параметры. " + err.message);
+    throw Error(t("Проверьте параметры. ") + err.message);
   }
   return '{"text":' + JSON.stringify(text) + ',"typedParameters":' + parameters + "}";
 }
@@ -134,23 +153,23 @@ function reportWrite(write) {
   if (!write) return;
   const title = document.createElement("strong");
   if (write.serverPlan) {
-    title.textContent = "✓ Запрос записи выполнен";
+    title.textContent = t("✓ Запрос записи выполнен");
     report.append(title);
     return;
   }
-  title.textContent = write.rows ? "✓ Запись выполнена" : "Пакет пуст · изменений нет";
+  title.textContent = write.rows ? t("✓ Запись выполнена") : t("Пакет пуст · изменений нет");
   report.append(title);
   if (!write.rows) return;
   const total = document.createElement("span");
-  total.textContent = "Операций по плану · " + Object.values(write.operations).reduce((a, b) => a + b, 0);
+  total.textContent = t("Операций по плану · ") + Object.values(write.operations).reduce((a, b) => a + b, 0);
   total.title =
-    "План учитывает входные строки и явные списки участников. Число совпадений MATCH, пропуски по IF и каскадные изменения в нём не отражены.";
+    t("План учитывает входные строки и явные списки участников. Число совпадений MATCH, пропуски по IF и каскадные изменения в нём не отражены.");
   report.append(total);
   for (const [op, label] of Object.entries(operationNames)) {
     const count = write.operations[op];
     if (!count) continue;
     const field = document.createElement("span");
-    field.textContent = label + " · " + count;
+    field.textContent = t(label) + " · " + count;
     report.append(field);
   }
 }
@@ -180,9 +199,9 @@ async function openWriteGraph() {
     );
     response.objectRows = result.rows?.rows || [];
     showResult();
-    if (!graph.all.size) throw Error("Объекты по возвращённым GraphID не найдены.");
+    if (!graph.all.size) throw Error(t("Объекты по возвращённым GraphID не найдены."));
   } catch (e) {
-    $("error").textContent = "Запись выполнена. Не удалось открыть граф. " + e.message;
+    $("error").textContent = t("Запись выполнена. Не удалось открыть граф. ") + e.message;
     $("error").hidden = false;
   } finally {
     busy(false);

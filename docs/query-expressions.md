@@ -1,6 +1,6 @@
 # Выражения MDB Query
 
-[Справочник MDB Query](query.md) · [Скалярные типы и преобразования](attribute-types.md) · [Предикаты](query-predicates.md)
+[Справочник MDB Query](query.md) · [Скалярные типы и преобразования](attribute-types.md) · [Предикаты](query-predicates.md) · [English](query-expressions.en.md)
 
 Выражение получает значение из текущей строки. `n.name` читает свойство, `LENGTH(n.name)` вычисляет его длину, `LENGTH(n.name) >= 6` задаёт условие отбора. Чтобы вывести результат условия отдельным столбцом, используйте `CASE WHEN … THEN TRUE ELSE FALSE END`. При такой записи неизвестный результат попадёт в `ELSE`.
 

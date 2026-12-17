@@ -1,16 +1,14 @@
-# Мастер-данные / Master data
+# Мастер-данные
 
-[Все примеры / All examples](README.md) · [Запуск / Setup](../payment.md)
+[Все примеры](README.md) · [Запуск](../payment.md) · [Каталог моделей](../systems/README.md) · [English](identity.en.md)
 
 ## Какому аккаунту в биллинге соответствует клиент CRM?
 
 У мастер-записи клиента есть фрагмент с идентификаторами двух систем. По ключу CRM запрос находит общую запись и извлекает ключ биллинга. Соответствие задано при загрузке данных.
 
-**Which billing account matches a CRM customer?** A customer record groups two system IDs. The query follows a CRM ID to its parent and reads the billing ID from that fragment. The mapping is supplied with the data.
+### 1. Данные
 
-### 1. Данные / Sample data
-
-Выполните блок один раз в демобазе. / Run this block once in the demo database.
+Выполните блок один раз в демобазе.
 
 ```text
 WRITE {
@@ -24,7 +22,7 @@ WRITE {
 }
 ```
 
-### 2. Запрос / Query
+### 2. Запрос
 
 ```text
 FROM NODE AS n WHERE n.origin = 'CRM' AND n.external_id = 'CRM-17'
@@ -34,7 +32,7 @@ WHERE account.origin = 'billing'
 RETURN account.external_id AS billing_id
 ```
 
-### 3. Результат / Result
+### 3. Результат
 
 | billing_id |
 | --- |

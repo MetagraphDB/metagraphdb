@@ -1,16 +1,14 @@
-# Происхождение данных / Data lineage
+# Происхождение данных
 
-[Все примеры / All examples](README.md) · [Запуск / Setup](../payment.md)
+[Все примеры](README.md) · [Запуск](../payment.md) · [Каталог моделей](../systems/README.md) · [English](lineage.en.md)
 
 ## Какие витрины используют расчёт скидки?
 
 Расчёт скидки входит в преобразование net_sales, общее для двух витрин. Поиск по вложенным фрагментам поднимается от правила к обеим витринам. Витрина трафика использует другой расчёт.
 
-**Which data marts use the discount rule?** The discount rule belongs to net_sales, a transformation shared by two marts. Transitive membership reaches both marts and excludes traffic.
+### 1. Данные
 
-### 1. Данные / Sample data
-
-Выполните блок один раз в демобазе. / Run this block once in the demo database.
+Выполните блок один раз в демобазе.
 
 ```text
 WRITE {
@@ -32,7 +30,7 @@ WRITE {
 }
 ```
 
-### 2. Запрос / Query
+### 2. Запрос
 
 ```text
 FROM NODE AS n WHERE n.formula = 'discount'
@@ -42,7 +40,7 @@ RETURN NODE(f._owner).mart AS mart
 ORDER BY mart
 ```
 
-### 3. Результат / Result
+### 3. Результат
 
 | mart |
 | --- |

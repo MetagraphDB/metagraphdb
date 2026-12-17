@@ -1,6 +1,6 @@
 # Планы, профилирование и ошибки
 
-[Справочник MDB Query](query.md) · [Указатель](query-index.md) · [Данные для примеров](model.md#маршрут-в-одной-транзакции)
+[Справочник MDB Query](query.md) · [Указатель](query-index.md) · [Данные для примеров](model.md#маршрут-в-одной-транзакции) · [English](query-profile.en.md)
 
 [EXPLAIN](#explain) · [PROFILE](#profile-и-explain-analyze) · [Счётчики](#как-читать-профиль) · [Лимиты](#лимиты) · [Ошибки](#коды-ошибок)
 

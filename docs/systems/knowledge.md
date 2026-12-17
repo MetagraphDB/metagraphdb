@@ -1,6 +1,6 @@
 # База знаний для ИИ-ассистентов
 
-[Все модели](README.md) · [Загрузка данных](#загрузка-данных) · [English](#english)
+[Все модели](README.md) · [Запуск](../payment.md) · [MDB Query](../query.md) · [English](knowledge.en.md)
 
 Ассистенту нужны факты по теме запроса, связи между ними и материалы, по которым можно проверить ответ. В базе знаний можно собирать контекст для разных аудиторий, передавать языковой модели выдержки с указанием источника, отслеживать повторное использование утверждений и пересматривать зависимые материалы после обновления архива.
 
@@ -12,29 +12,12 @@
 
 Приложение загружает подготовленные связи и тексты. Запросы извлекают данные для модели и показывают происхождение сведений. Оценка достоверности, выбор релевантного контекста и генерация ответа остаются в приложении.
 
-## English
-
-**Knowledge infrastructure for AI assistants**
-
-AI assistants need task-specific context, traceable claims and passages they can cite. A context node contains a graph of selected facts. Each attribution edge owns a graph of supporting evidence. The museum guide and the curator use different contexts, yet both include the same attribution edge and share its evidence. A reverse lookup identifies contexts affected by source changes.
-
-<details>
-<summary>Diagram in English</summary>
-
-![Guide and curator share one attribution edge. Its evidence graph connects the catalogue entry, quotation and archive volume.](../brand/knowledge.en.png)
-
-</details>
-
-The archive contains 1,000 fictional works, 1,000 attributions and 2,000 contexts. The application supplies the claims, passages and relationships, chooses the context, evaluates evidence and runs the language model. The queries below retrieve the model input and trace provenance.
-
 ## Загрузка данных
 
 Это самостоятельный пример с синтетическими данными. Для него достаточно [демосервера и Workspace](../payment.md#запуск) и Python 3 со стандартной библиотекой. Примеры из других разделов загружать не нужно.
 
-Start a fresh [demo and Workspace](../payment.md#english). This example uses synthetic data and runs independently. Expand the setup below. Run the first block once. Replace the two IDs in the Python 3 snippet with the returned values in column order. Paste the JSON output into the Workspace parameters field. Run the batch once, clear the field and run the read queries separately.
-
 <details>
-<summary>Подготовить граф в Workspace / Load the graph</summary>
+<summary>Подготовить граф в Workspace</summary>
 
 Создайте два архивных тома. Каждый используется в обоснованиях 500 утверждений. Названия, имена и цитаты вымышлены. Для записи с номером 42 задан отдельный текст, который виден в результате запроса.
 
@@ -60,10 +43,10 @@ cols.append({"name": "shared_id", "type": "QUERY_INPUT_TYPE_GRAPH_ID"})
 rows = []
 for i in range(1000):
     cells = [{"stringValue": f"{p}-{i:04d}"} for p in prefixes]
-    title, byline = f"Study {i}", f"Artist {i}"
+    title, byline = f"Этюд {i}", f"Художник {i}"
     if i == 42:
-        title, byline = "Low Tide", "E. Vale"
-    passage = f"{title}, signed {byline}, item {i}."
+        title, byline = "Отлив", "Э. Вейл"
+    passage = f"«{title}», подпись {byline}, запись № {i}."
     cells += [{"stringValue": v} for v in (title, byline, passage)]
     cells.append({"graphId": ids[i % 2]})
     rows.append({"values": cells})
@@ -105,8 +88,6 @@ WRITE FOR r IN $works {
 
 ## Подбор фактов для разных аудиторий
 
-Compare the facts available to a visitor guide and a curator.
-
 ```text
 FROM NODE AS ctx WHERE ctx.context_id IN ['guide-0042', 'curator-0042']
 MATCH MEMBER EDGE e IN FRAGMENT FRAGMENT_BY_ID(ctx._fragment)
@@ -125,8 +106,6 @@ ORDER BY audience, relation
 
 ## Извлечение текста для языковой модели
 
-Retrieve a work, an attributed artist and the passage supporting the claim.
-
 ```text
 FROM EDGE AS claim WHERE claim.claim_id = 'claim-0042'
 MATCH MEMBER NODE src IN FRAGMENT FRAGMENT_BY_ID(claim._fragment)
@@ -137,13 +116,11 @@ RETURN NODE(claim._from).title AS work, NODE(claim._to).byline AS artist,
 
 | work | artist | excerpt |
 | --- | --- | --- |
-| Low Tide | E. Vale | Low Tide, signed E. Vale, item 42. |
+| Отлив | Э. Вейл | «Отлив», подпись Э. Вейл, запись № 42. |
 
 Утверждение связывает произведение и художника. Цитата хранится в его фрагменте. Её можно передать модели вместе с утверждением.
 
 ## Происхождение утверждения
-
-Follow citations from the catalogue entry to the archival volume.
 
 ```text
 FROM EDGE AS a WHERE a.claim_id = 'claim-0042'
@@ -162,8 +139,6 @@ ORDER BY source_id
 
 ## Пересмотр материалов при изменении источника
 
-Find all contexts that depend on a particular excerpt.
-
 ```text
 FROM NODE AS src WHERE src.evidence_id = 'quote-0042'
 MATCH FRAGMENT f CONTAINING src TRANSITIVELY WITH DEPTH AS d
@@ -180,8 +155,6 @@ RETURN NODE(f._owner).context_id AS context_id ORDER BY context_id
 
 ## Повторное использование знаний
 
-Count uses of attribution edges separately from distinct claims.
-
 ```text
 FROM NODE AS ctx WHERE ctx.context_id IS NOT NULL
 MATCH MEMBER EDGE e IN FRAGMENT FRAGMENT_BY_ID(ctx._fragment)
@@ -197,8 +170,6 @@ RETURN COUNT(*) AS mentions, COUNT(DISTINCT e._id) AS claims
 
 ## Охват архивного тома
 
-Trace a volume to all evidence graphs and then to all dependent contexts.
-
 ```text
 FROM NODE AS src WHERE src.evidence_id = 'vol-A'
 MATCH FRAGMENT f CONTAINING src TRANSITIVELY WITH DEPTH AS d
@@ -213,4 +184,4 @@ GROUP BY depth ORDER BY depth
 
 Для тома A проверке подлежат 500 обоснований и 1 000 контекстов. Зависимость от тома сама по себе не означает ошибку в утверждении.
 
-[Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md) · [Все модели](README.md) · [All models](README.en.md)
+[Все модели](README.md) · [Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md)

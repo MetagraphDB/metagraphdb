@@ -1,6 +1,6 @@
 # Управление доступом в облачной инфраструктуре (IAM)
 
-[Все модели](README.md) · [Загрузка данных](#загрузка-данных) · [English](#english)
+[Все модели](README.md) · [Запуск](../payment.md) · [MDB Query](../query.md) · [English](access.en.md)
 
 Система управления доступом объединяет каталоги сотрудников, служебные учётные записи, группы, роли и политики облачных проектов. Владельцам ресурсов нужен перечень действующих прав. Администраторам важны основания каждого назначения, аудиторам — пересечения прав и исключения из общих правил.
 
@@ -12,29 +12,12 @@
 
 Приложение загружает снимок действующих прав и их оснований. В модели учитываются разрешения на чтение без запретов и временных условий. Пересчёт прав при изменении политик выполняет приложение. [Права пользователей самой MetagraphDB](../domain-rbac.md) настраиваются отдельно.
 
-## English
-
-**Cloud identity and access management**
-
-An IAM inventory connects people and service accounts to groups, roles and cloud resources. Each effective access edge owns a graph of the grants that explain it. Multiple access edges can include the very same role grant. This supports access reviews, tracing inherited permissions, finding exceptions and assessing changes to shared policies.
-
-<details>
-<summary>Diagram in English</summary>
-
-![The two read edges share a role grant. The employee also has an individual grant.](../brand/access.en.png)
-
-</details>
-
-The sample covers 1,000 projects, 1,000 employees and two regional log collectors. Employees inherit a role through a group and also have an individual grant. Collectors receive the role directly. The application supplies a snapshot of effective read permissions. The model omits deny rules and expiry. It is independent of database authentication.
-
 ## Загрузка данных
 
 Это самостоятельный пример с синтетическими данными. Для него достаточно [демосервера и Workspace](../payment.md#запуск) и Python 3 со стандартной библиотекой. Примеры из других разделов загружать не нужно.
 
-Start a fresh [demo and Workspace](../payment.md#english). This example uses synthetic data and runs independently. Expand the setup below. Run the first block once. Replace the two IDs in the Python 3 snippet with the returned values in column order. Paste the JSON output into the Workspace parameters field. Run the batch once, clear the field and run the read queries separately.
-
 <details>
-<summary>Подготовить граф в Workspace / Load the graph</summary>
+<summary>Подготовить граф в Workspace</summary>
 
 Создайте две служебные учётные записи. Каждый сборщик читает журналы 500 проектов. Генератор выбирает сборщик по чётности номера проекта.
 
@@ -94,8 +77,6 @@ WRITE FOR r IN $projects {
 
 ## Инвентаризация прав
 
-List effective permissions without expanding the underlying grants.
-
 ```text
 FROM NODE AS u WHERE u.iam_id = 'user-0042'
 MATCH (u)-[a]->(dst) WHERE a.effective IS NOT NULL
@@ -109,8 +90,6 @@ RETURN dst.iam_id AS resource_id, a.effective AS permission
 У сотрудника одно право чтения журнала. Число оснований на этом уровне не влияет на количество строк.
 
 ## Объяснение доступа
-
-Expand the access edge into group membership, role assignments, policy grants and exceptions.
 
 ```text
 FROM EDGE AS a WHERE a.effective = 'read' AND NODE(a._from).iam_id = 'user-0042'
@@ -131,8 +110,6 @@ ORDER BY reason
 
 ## Последствия изменения политики
 
-Trace a role grant back to every effective permission that uses it.
-
 ```text
 FROM EDGE AS p WHERE p.policy_id = 'rule-0042'
 MATCH FRAGMENT f CONTAINING p DIRECTLY
@@ -149,8 +126,6 @@ ORDER BY principal
 В пересмотр попадут обе записи. Если убрать это правило, у сотрудника сохранится личное разрешение. У сервиса другого основания в снимке нет.
 
 ## Поиск дублирующих назначений
-
-Count effective permissions with one or two independent grant paths.
 
 ```text
 FROM EDGE AS a WHERE a.effective = 'read'
@@ -171,8 +146,6 @@ GROUP BY routes ORDER BY routes
 
 ## Охват служебных учётных записей
 
-Measure how many distinct resources each collector can read.
-
 ```text
 FROM NODE AS bot WHERE bot.principal_kind = 'service'
 MATCH (bot)-[a]->(dst) WHERE a.effective = 'read'
@@ -187,4 +160,4 @@ GROUP BY service_id ORDER BY service_id
 
 У одной служебной учётной записи один идентификатор во всех проектах региона. По нему можно собрать перечень ресурсов для пересмотра прав.
 
-[Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md) · [Все модели](README.md) · [All models](README.en.md)
+[Все модели](README.md) · [Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md)

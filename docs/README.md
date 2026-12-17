@@ -1,6 +1,6 @@
 # Документация MetagraphDB
 
-[MetagraphDB 5.6.1](../README.md) · [Новое в 5.6.1](release-5.6.1.md) · [Обновление с 5.5.0](release-5.6.0.md) · [MDB Query 0.12](query.md) · [gRPC API v2](grpc.md)
+[MetagraphDB 5.6.1](../README.md) · [Новое в 5.6.1](release-5.6.1.md) · [Обновление с 5.5.0](release-5.6.0.md) · [MDB Query 0.12](query.md) · [gRPC API v2](grpc.md) · [English](README.en.md)
 
 ## Первые шаги
 
@@ -10,7 +10,7 @@
 
 ## Модели прикладных систем
 
-[Каталог со схемами](systems/README.md) · [Model catalog in English](systems/README.en.md)
+[Каталог со схемами](systems/README.md)
 
 Каждая модель независима. На её странице есть схема, подготовка синтетических данных и запросы с результатами. Для больших наборов понадобятся [демосервер и Workspace](payment.md#запуск) и Python 3 со стандартной библиотекой.
 

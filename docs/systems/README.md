@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="biology.md"><img src="../brand/card-biology.png" width="400" alt="Миграции птиц. Внутри рёбер перелётов T1 и T3 лежат маршруты от озера к берегу и от хребта к болоту. Оба включают узел «Дельта»."></a>
-  <a href="social.md"><img src="../brand/card-social.png" width="400" alt="Социальные сети. Узлы Studio и Lab содержат участников. Мира из Studio общается с Ли в Research и с Ари в Design. Сэм общается с Ари только в Design."></a>
+  <a href="social.md"><img src="../brand/card-social.png" width="400" alt="Социальные сети. Мира общается с Ли в проекте «Исследование» и с Ари в проекте «Дизайн». Сэм и Ари общаются только в «Дизайне»."></a>
 </p>
 
 ## Цифровой двойник сети

@@ -1,6 +1,6 @@
 # Устройство и эксплуатация сервера
 
-[Содержание](README.md) · [Настройки](configuration.md) · [Транзакции](transactions.md) · [Репликация](replication.md)
+[Содержание](README.md) · [Настройки](configuration.md) · [Транзакции](transactions.md) · [Репликация](replication.md) · [English](operations.en.md)
 
 ## Путь запроса
 

@@ -1,6 +1,6 @@
 # Атлас миграций птиц
 
-[Все модели](README.md) · [English](#english) · [Запуск в Workspace](../payment.md)
+[Все модели](README.md) · [Запуск](../payment.md) · [MDB Query](../query.md) · [English](biology.en.md)
 
 Три исследовательские группы сводят в один атлас спутниковые треки перелётных птиц. В отчётах за два года одна дельта фигурирует на западном и центральном пролётных путях. Для планирования полевых наблюдений нужны и сами треки, и перечень путей, которые они представляют.
 
@@ -8,40 +8,25 @@
 
 ![Через дельту проходят два западных трека и один центральный. Восточные треки обходят её.](../brand/biology.png)
 
-## English
-
-**A migration atlas spanning two seasons**
-
-Three survey teams pool satellite tracks from two migration seasons. Each flight edge holds a sequence of stopovers connected by numbered legs. The teams match locations before import. A shared delta can then be traced back to individual flights and the flyways they belong to.
-
-<details>
-<summary>Diagram in English</summary>
-
-![Two western tracks and one central track pass through the delta. Both eastern tracks bypass it.](../brand/biology.en.png)
-
-</details>
-
-## Данные / Sample data
+## Данные
 
 В [демобазе](../payment.md) выполните блок один раз. Затем запускайте запросы по отдельности. Все данные условные.
 
-Run this block once in the [demo database](../payment.md#english), then run each query separately. All data is fictional.
-
 <details>
-<summary>Показать блок записи / Show the WRITE block</summary>
+<summary>Показать блок записи</summary>
 
 ```text
 WRITE {
-  CREATE NODE AS delta SET stopover = 'Delta';
-  CREATE NODE AS lake SET stopover = 'Lake';
-  CREATE NODE AS coast SET stopover = 'Coast';
-  CREATE NODE AS marsh SET stopover = 'Marsh';
-  CREATE NODE AS ridge SET stopover = 'Ridge';
-  CREATE NODE AS wayWest SET flyway = 'West';
-  CREATE NODE AS wayCentral SET flyway = 'Central';
-  CREATE NODE AS wayEast SET flyway = 'East';
-  CREATE NODE AS endNorth SET range_id = 'North';
-  CREATE NODE AS endSouth SET range_id = 'South';
+  CREATE NODE AS delta SET stopover = 'Дельта';
+  CREATE NODE AS lake SET stopover = 'Озеро';
+  CREATE NODE AS coast SET stopover = 'Берег';
+  CREATE NODE AS marsh SET stopover = 'Болото';
+  CREATE NODE AS ridge SET stopover = 'Хребет';
+  CREATE NODE AS wayWest SET flyway = 'Западный';
+  CREATE NODE AS wayCentral SET flyway = 'Центральный';
+  CREATE NODE AS wayEast SET flyway = 'Восточный';
+  CREATE NODE AS endNorth SET range_id = 'Север';
+  CREATE NODE AS endSouth SET range_id = 'Юг';
   CREATE EDGE FROM endNorth TO endSouth AS flight0 SET track_id = 'T1', season = 2025;
   CREATE EDGE FROM lake TO delta AS leg00 SET leg_no = 1;
   CREATE EDGE FROM delta TO coast AS leg01 SET leg_no = 2;
@@ -93,10 +78,8 @@ WRITE {
 
 ## Перелёты с остановкой в дельте
 
-**List tracks that include the delta.**
-
 ```text
-FROM NODE AS x WHERE x.stopover = 'Delta'
+FROM NODE AS x WHERE x.stopover = 'Дельта'
 MATCH FRAGMENT f CONTAINING x DIRECTLY
 RETURN EDGE(f._owner).season AS year, EDGE(f._owner).track_id AS track
 ORDER BY year, track
@@ -112,22 +95,20 @@ ORDER BY year, track
 
 ## Каким группам передать план наблюдений
 
-**Count the relevant tracks by flyway.**
-
 ```text
 FROM NODE AS route WHERE route.flyway IS NOT NULL
 MATCH MEMBER EDGE flight IN FRAGMENT FRAGMENT_BY_ID(route._fragment)
 MATCH MEMBER NODE site IN FRAGMENT FRAGMENT_BY_ID(flight._fragment)
-WHERE site.stopover = 'Delta'
+WHERE site.stopover = 'Дельта'
 RETURN route.flyway AS flyway, COUNT(DISTINCT flight._id) AS tracks
 GROUP BY flyway ORDER BY tracks DESC
 ```
 
 | flyway | tracks |
 | --- | --- |
-| West | 2 |
-| Central | 1 |
+| Западный | 2 |
+| Центральный | 1 |
 
 В 2025 году центральный маршрут шёл через озеро. В 2026 году его трек проходит через дельту. У восточной группы нет треков с этой остановкой.
 
-[Другие модели](README.md) · [All models](README.en.md) · [MDB Query](../query.md)
+[Все модели](README.md) · [Фрагменты и вложенность](../fragments.md) · [MDB Query](../query.md)

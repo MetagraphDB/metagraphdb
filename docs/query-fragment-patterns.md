@@ -1,6 +1,6 @@
 # Поиск фрагментов по графовому шаблону
 
-[Справочник MDB Query](query.md) · [MATCH](paths.md) · [Сравнение составов](query-sets.md) · [Подграф](query-fragments.md#subgraph)
+[Справочник MDB Query](query.md) · [MATCH](paths.md) · [Сравнение составов](query-sets.md) · [Подграф](query-fragments.md#subgraph) · [English](query-fragment-patterns.en.md)
 
 [CONTAINS PATTERN](#contains-pattern) · [EXISTS](#вложенный-match) · [Иерархия](#поиск-в-иерархии) · [Области имён](#внешняя-привязка) · [Типы](#типы-в-шаблоне) · [Пустой состав и NULL](#пустой-состав-и-null)
 

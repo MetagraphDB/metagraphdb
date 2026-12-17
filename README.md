@@ -54,7 +54,7 @@ RETURN payment.latency_ms AS payment_ms,
 | ---: | --- | ---: |
 | 84 | проверка | 41 |
 
-[В какие фрагменты входит банк?](docs/payment.md#reverse) · [Справочник MDB Query](docs/query.md) · [Состав и вложенность](docs/fragments.md) · [11 коротких примеров](docs/examples/README.md)
+[В какие фрагменты входит банк?](docs/payment.md#принадлежность-банка) · [Справочник MDB Query](docs/query.md) · [Состав и вложенность](docs/fragments.md) · [11 коротких примеров](docs/examples/README.md)
 
 ## Быстрый старт
 
@@ -72,7 +72,7 @@ go run ./cmd/workspace/demo
 go run ./cmd/workspace -connection localhost:8011
 ```
 
-Откройте [localhost:3000](http://localhost:3000). Выполняйте [запросы](#mdb-query) по одному через `Ctrl+Enter`. При перезапуске демосервера граф возвращается в исходное состояние.
+Откройте [localhost:3000](http://localhost:3000/?lang=ru). Выполняйте [запросы](#mdb-query) по одному через `Ctrl+Enter`. При перезапуске демосервера граф возвращается в исходное состояние.
 
 [Своя база](docs/getting-started.md) · [Docker](docs/getting-started.md#docker) · [Настройка сервера](docs/configuration.md)
 

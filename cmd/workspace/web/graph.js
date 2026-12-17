@@ -23,22 +23,28 @@ const glyph = (name, size = 17) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${Object.hasOwn(paths, name) ? paths[name] : paths.node}"/></svg>`;
 document.querySelectorAll("[data-icon]").forEach((el) => (el.innerHTML = glyph(el.dataset.icon)));
 const colors = {
-  Клиент: "#138d89",
-  Шлюз: "#1879bc",
-  Хранилище: "#d48a1a",
-  Партнёр: "#cf5579",
-  edge: "#66819f",
-  fragment: "#7c5cd5",
+  Клиент: "#096e73",
+  Шлюз: "#276183",
+  Хранилище: "#b57517",
+  Партнёр: "#af5061",
+  edge: "#5587a1",
+  fragment: "#276183",
 };
+for (const [ru, en] of Object.entries({
+  Клиент: "Client", Шлюз: "Gateway", Хранилище: "Storage", Партнёр: "Partner",
+})) {
+  paths[en] = paths[ru];
+  colors[en] = colors[ru];
+}
 const typeOf = (x) => (x.kind === "node" ? props(x).kind || "node" : x.kind);
-const color = (x) => (Object.hasOwn(colors, typeOf(x)) ? colors[typeOf(x)] : "#5264d9");
+const color = (x) => (Object.hasOwn(colors, typeOf(x)) ? colors[typeOf(x)] : "#103b59");
 const labelKeys = { node: "auto", edge: "auto" };
 const label = (x) => caption(x, labelKeys[x.kind]);
 const title = (x) => label(x) || x.id;
 const short = (s, max = 19) => esc(s.length > max ? s.slice(0, max - 1) + "…" : s);
 const svg = $("canvas");
 let positions, bounds, factor, camera, drag;
-const zonePalette = ["#7555c5", "#147e77", "#326ac4", "#ba5984", "#997026"];
+const zonePalette = ["#276183", "#096e73", "#16536a", "#ba5984", "#997026"];
 function zoneColor(id) {
   const f = graph.fragments.get(id);
   return f && f.index !== undefined ? zonePalette[f.index % zonePalette.length] : "#8495ae";
@@ -120,7 +126,7 @@ function badge(id, x, y) {
     if (box?.fragment) return toggleMark(box, x, y);
   }
   return id
-    ? `<g transform="translate(${x} ${y})" data-open="${esc(id)}"><circle r="23" fill="transparent"/><title>Открыть ${esc(id)}</title><circle r="13" fill="#7954d5" stroke="white" stroke-width="2.5"/><path d="M-5 0H5M0-5V5" stroke="white" stroke-width="2" stroke-linecap="round"/></g>`
+    ? `<g transform="translate(${x} ${y})" data-open="${esc(id)}"><circle r="23" fill="transparent"/><title>${t("Открыть")} ${esc(id)}</title><circle r="13" fill="#276183" stroke="white" stroke-width="2.5"/><path d="M-5 0H5M0-5V5" stroke="white" stroke-width="2" stroke-linecap="round"/></g>`
     : "";
 }
 function inFocus(id) {
@@ -135,22 +141,22 @@ function item(x) {
   const bands = groups
     .map(
       (id, i) =>
-        `<circle r="${38 + 5 * i}" stroke="${zoneColor(id)}" stroke-width="4" fill="none"><title>Входит в ${esc(id)}</title></circle>`,
+        `<circle r="${38 + 5 * i}" stroke="${zoneColor(id)}" stroke-width="4" fill="none"><title>${t("Входит в")} ${esc(id)}</title></circle>`,
     )
     .join("");
   const ring = inFocus(x.id)
     ? `<circle r="${44 + groups.length * 5}" fill="${color(x)}15" stroke="${color(x)}" stroke-width="2"/>`
     : "";
   return `<g data-id="${esc(x.id)}" transform="translate(${p.x} ${p.y})"><title>${esc(title(x))}</title>
-    ${ring}${bands}<circle class="body" r="33" fill="${x.stub ? "#fff" : color(x)}" stroke="${x.stub ? "#8397b6" : "white"}" stroke-width="2" stroke-dasharray="${x.stub ? "5 4" : "none"}"/>
-    <g transform="translate(-15 -15)" color="${x.stub ? "#8397b6" : "white"}">${glyph(typeOf(x), 30)}</g>
+    ${ring}${bands}<circle class="body" r="33" fill="${x.stub ? "#fff" : color(x)}" stroke="${x.stub ? "#658da3" : "white"}" stroke-width="2" stroke-dasharray="${x.stub ? "5 4" : "none"}"/>
+    <g transform="translate(-15 -15)" color="${x.stub ? "#658da3" : "white"}">${glyph(typeOf(x), 30)}</g>
     <text y="62" class="caption">${short(label(x))}</text>${badge(x.fragmentId, 28, -25)}</g>`;
 }
 function draw() {
-  const content = `<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5 0 10Z" fill="#889bb6"/></marker></defs>`;
+  const content = `<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5 0 10Z" fill="#658da3"/></marker></defs>`;
 
   svg.innerHTML =
     content +
-    `<defs><marker id="active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#1e45cc"/></marker></defs>` +
+    `<defs><marker id="active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#084058"/></marker></defs>` +
     sceneSVG();
 }
