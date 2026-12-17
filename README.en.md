@@ -8,16 +8,26 @@ MetagraphDB is an open-source, general-purpose metagraph database. **A node or a
 
 ## What can you build with MetagraphDB?
 
-**A network digital twin.** A city has two providers. How can a single bridge repair take both links offline? Expand the two edges to trace the cables. Both routes cross the same bridge.
+**[Network digital twin](docs/systems/twin.md#english)**. Two providers serve the same city. How can work on a single bridge take both links offline? Each link is an edge containing a graph of its physical route. Expand both edges and you’ll find the same bridge node in each.
 
-[Find cities at risk](docs/systems/twin.md#english) · [Check the entire backbone](docs/systems/backbone.md#english)
+[Check the entire backbone](docs/systems/backbone.md#english) · [Models with data and queries](docs/README.md#модели-прикладных-систем)
 
-These are just a few applications. Teal marks what two graphs share. Pick a question to explore the model, sample data and queries.
+<p align="center">
+  <a href="docs/systems/mdm.md#english"><img src="docs/brand/card-mdm.en.png" width="400" alt="Master data. The pump node contains a casing, a seal and a motor. The motor contains linked PLM and ERP records with ratings of 30 and 31 kW."></a>
+  <a href="docs/systems/access.md#english"><img src="docs/brand/card-access.en.png" width="400" alt="Access. The read edge contains two paths from the employee to the log, one direct and one through a team and a role."></a>
+</p>
 
-| [![Pump A and Pump B share Motor M-0042](docs/brand/card-mdm.en.png)](docs/systems/mdm.md#english)<br>**[Master data](docs/systems/mdm.md#english)**<br>Which pump designs need a review if the supplier discontinues this motor? | [![Employee and Service share Reader role](docs/brand/card-access.en.png)](docs/systems/access.md#english)<br>**[Access management](docs/systems/access.md#english)**<br>You revoked a direct grant. Why can the employee still read the log? |
-| --- | --- |
-| [![Guide and Curator share Attribution](docs/brand/card-knowledge.en.png)](docs/systems/knowledge.md#english)<br>**[AI knowledge graph](docs/systems/knowledge.md#english)**<br>The museum corrected an artist’s name. Which AI contexts rely on the old attribution? | [![orders and pay share runtime:17](docs/brand/card-release.png)](docs/systems/release.md#english)<br>**[Release management](docs/systems/release.md#english)**<br>A base image was recalled. Which services need a rebuild and where are they running? |
-| [![West flyway and Central flyway share River delta](docs/brand/card-biology.en.png)](docs/systems/biology.md#english)<br>**[Bird migration](docs/systems/biology.md#english)**<br>Which flyways share a stopover in the delta across two seasons of tracking? | [![Research and Design share Mira](docs/brand/card-social.en.png)](docs/systems/social.md#english)<br>**[Social network analysis](docs/systems/social.md#english)**<br>Which project still has a recorded exchange if you filter out Mira’s messages? |
+<p align="center">
+  <a href="docs/systems/knowledge.md#english"><img src="docs/brand/card-knowledge.en.png" width="400" alt="Knowledge graph. The guide’s context contains an attribution edge. Inside it, the catalog cites an excerpt from volume A."></a>
+  <a href="docs/systems/release.md#english"><img src="docs/brand/card-release.en.png" width="400" alt="Releases. The deployment edge from the registry to EU contains the orders build, which in turn contains a dependency on runtime:17."></a>
+</p>
+
+<p align="center">
+  <a href="docs/systems/biology.md#english"><img src="docs/brand/card-biology.en.png" width="400" alt="Bird migration. Flight edges T1 and T3 contain routes from the lake to the coast and from the ridge to the marsh. Both include the same delta node."></a>
+  <a href="docs/systems/social.md#english"><img src="docs/brand/card-social.en.png" width="400" alt="Social networks. The Studio and Lab nodes contain people. Mira contacts Lee in Research and Ari in Design. Sam contacts Ari only in Design."></a>
+</p>
+
+These are just a few ways to model the internal structure of objects and relationships in MetagraphDB.
 
 ## What happens inside a payment?
 
