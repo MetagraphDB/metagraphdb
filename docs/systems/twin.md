@@ -1,82 +1,134 @@
-# Цифровые двойники / Digital Twins
+# Магистральная сеть связи
 
-[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [Запуск / Setup](../payment.md) · [MDB Query](../query.md)
+[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english) · [Запуск в Workspace](../payment.md)
 
-Насос P7 подаёт воду в два контура. В его собственном графе находятся двигатель и уплотнение S4. На схеме установки один и тот же насос входит в контуры охлаждения и промывки. От уплотнения до каждого контура два уровня вложенности.
+Оператор арендует основной и резервный каналы у разных поставщиков. Перед ремонтом моста нужно выяснить, какие города останутся без связи с центральным узлом, если работы затронут все кабели на мосту.
 
-![Цифровые двойники / Digital Twins](../brand/twin.png)
+На логической схеме у каждого города два канала. Разверните ребро канала в физическую трассу. Внутри — кабель, переход через реку и связь между ними. У разных кабелей может быть один и тот же переход. В модели он представлен одним узлом.
 
-При заявке на замену уплотнения система обслуживания поднимается по составу установки до обоих контуров. Затем по связям насоса она находит оборудование, которое получает воду в каждом контуре. Инженер использует список при планировании работ.
+На схеме показаны два направления из четырёх. В северном и западном направлениях оба кабеля проложены по мосту. На востоке резерв идёт через тоннель. На юге мост вообще не используется.
+
+![Два канала на север пересекают реку по одному мосту. На восток резервный канал уходит в тоннель.](../brand/twin.png)
 
 ## English
 
-Pump P7 contains a motor and seal S4. The same pump supplies cooling and rinse circuits. Both circuits sit two membership levels above the seal.
+**Backbone network**
 
-Maintenance software follows membership from the seal to both circuits, then checks the pump’s outgoing connections to identify downstream equipment for work planning.
+A carrier leases primary and backup circuits from separate providers. A bridge closure could cut both paths to a city. Each logical edge contains a cable linked to a river crossing. The same bridge node belongs to several edges. The diagram shows two of the four destinations. North and West lose both paths, East keeps its tunnel route, and South does not use the bridge.
+
+<details>
+<summary>Diagram in English</summary>
+
+![Both northern circuits share a bridge. The eastern backup uses a tunnel.](../brand/twin.en.png)
+
+</details>
 
 ## Данные / Sample data
 
-Запустите демобазу и Workspace по [инструкции](../payment.md). Выполните блок `WRITE` один раз, затем каждый запрос отдельно. Все данные вымышлены.
+В [демобазе](../payment.md) выполните блок один раз. Затем запускайте запросы по отдельности. Все данные условные.
 
-Start the [demo and Workspace](../payment.md#english). Execute the write block once, then run each read query separately. All data is fictional.
+Run this block once in the [demo database](../payment.md#english), then run each query separately. All data is fictional.
+
+<details>
+<summary>Показать блок записи / Show the WRITE block</summary>
 
 ```text
 WRITE {
-  CREATE NODE AS twin SET asset = 'Plant-1';
-  CREATE NODE AS loopa SET circuit = 'Cooling';
-  CREATE NODE AS loopb SET circuit = 'Rinse';
-  CREATE NODE AS pump SET unit_id = 'P7';
-  CREATE NODE AS seal SET part_id = 'S4';
-  CREATE NODE AS motor SET part_id = 'M2';
-  CREATE NODE AS tank SET unit_id = 'Tank';
-  CREATE NODE AS filterunit SET unit_id = 'Filter';
-  CREATE EDGE FROM motor TO seal AS e SET kind = 'assembly';
-  CREATE EDGE FROM pump TO tank AS flow SET kind = 'feed';
-  CREATE EDGE FROM pump TO filterunit AS flow2 SET kind = 'feed';
-  CREATE FRAGMENT FOR pump AS f_pump;
-  ADD seal TO f_pump;
-  ADD motor TO f_pump;
-  ADD e TO f_pump;
-  CREATE FRAGMENT FOR loopa AS f_loopa;
-  ADD pump TO f_loopa;
-  ADD tank TO f_loopa;
-  ADD flow TO f_loopa;
-  CREATE FRAGMENT FOR loopb AS f_loopb;
-  ADD pump TO f_loopb;
-  ADD filterunit TO f_loopb;
-  ADD flow2 TO f_loopb;
-  CREATE FRAGMENT FOR twin AS f_twin;
-  ADD loopa TO f_twin;
-  ADD loopb TO f_twin;
-  RETURN pump, loopa, loopb, twin
+  CREATE NODE AS hub SET city = 'Hub';
+  CREATE NODE AS north SET city = 'North';
+  CREATE NODE AS east SET city = 'East';
+  CREATE NODE AS south SET city = 'South';
+  CREATE NODE AS west SET city = 'West';
+  CREATE NODE AS viaBridge SET crossing = 'Bridge';
+  CREATE NODE AS viaTunnel SET crossing = 'Tunnel';
+  CREATE NODE AS viaRail SET crossing = 'Rail';
+  CREATE EDGE FROM hub TO north AS main0 SET circuit = 'North', path_role = 'main';
+  CREATE NODE AS fibermain0 SET fiber = 'North-main';
+  CREATE EDGE FROM fibermain0 TO viaBridge AS spanmain0 SET link_kind = 'crosses';
+  CREATE FRAGMENT FOR main0 AS f_main0;
+  ADD fibermain0 TO f_main0; ADD spanmain0 TO f_main0; ADD viaBridge TO f_main0;
+  CREATE EDGE FROM hub TO north AS backup0 SET circuit = 'North', path_role = 'backup';
+  CREATE NODE AS fiberbackup0 SET fiber = 'North-backup';
+  CREATE EDGE FROM fiberbackup0 TO viaBridge AS spanbackup0 SET link_kind = 'crosses';
+  CREATE FRAGMENT FOR backup0 AS f_backup0;
+  ADD fiberbackup0 TO f_backup0; ADD spanbackup0 TO f_backup0; ADD viaBridge TO f_backup0;
+  CREATE EDGE FROM hub TO east AS main1 SET circuit = 'East', path_role = 'main';
+  CREATE NODE AS fibermain1 SET fiber = 'East-main';
+  CREATE EDGE FROM fibermain1 TO viaBridge AS spanmain1 SET link_kind = 'crosses';
+  CREATE FRAGMENT FOR main1 AS f_main1;
+  ADD fibermain1 TO f_main1; ADD spanmain1 TO f_main1; ADD viaBridge TO f_main1;
+  CREATE EDGE FROM hub TO east AS backup1 SET circuit = 'East', path_role = 'backup';
+  CREATE NODE AS fiberbackup1 SET fiber = 'East-backup';
+  CREATE EDGE FROM fiberbackup1 TO viaTunnel AS spanbackup1 SET link_kind = 'crosses';
+  CREATE FRAGMENT FOR backup1 AS f_backup1;
+  ADD fiberbackup1 TO f_backup1; ADD spanbackup1 TO f_backup1; ADD viaTunnel TO f_backup1;
+  CREATE EDGE FROM hub TO south AS main2 SET circuit = 'South', path_role = 'main';
+  CREATE NODE AS fibermain2 SET fiber = 'South-main';
+  CREATE EDGE FROM fibermain2 TO viaRail AS spanmain2 SET link_kind = 'crosses';
+  CREATE FRAGMENT FOR main2 AS f_main2;
+  ADD fibermain2 TO f_main2; ADD spanmain2 TO f_main2; ADD viaRail TO f_main2;
+  CREATE EDGE FROM hub TO south AS backup2 SET circuit = 'South', path_role = 'backup';
+  CREATE NODE AS fiberbackup2 SET fiber = 'South-backup';
+  CREATE EDGE FROM fiberbackup2 TO viaTunnel AS spanbackup2 SET link_kind = 'crosses';
+  CREATE FRAGMENT FOR backup2 AS f_backup2;
+  ADD fiberbackup2 TO f_backup2; ADD spanbackup2 TO f_backup2; ADD viaTunnel TO f_backup2;
+  CREATE EDGE FROM hub TO west AS main3 SET circuit = 'West', path_role = 'main';
+  CREATE NODE AS fibermain3 SET fiber = 'West-main';
+  CREATE EDGE FROM fibermain3 TO viaBridge AS spanmain3 SET link_kind = 'crosses';
+  CREATE FRAGMENT FOR main3 AS f_main3;
+  ADD fibermain3 TO f_main3; ADD spanmain3 TO f_main3; ADD viaBridge TO f_main3;
+  CREATE EDGE FROM hub TO west AS backup3 SET circuit = 'West', path_role = 'backup';
+  CREATE NODE AS fiberbackup3 SET fiber = 'West-backup';
+  CREATE EDGE FROM fiberbackup3 TO viaBridge AS spanbackup3 SET link_kind = 'crosses';
+  CREATE FRAGMENT FOR backup3 AS f_backup3;
+  ADD fiberbackup3 TO f_backup3; ADD spanbackup3 TO f_backup3; ADD viaBridge TO f_backup3;
+  RETURN hub
 }
 ```
 
-## Какие контуры используют узел с уплотнением S4? / Which circuits depend on the assembly containing S4?
+</details>
+
+## Все каналы на мосту
+
+**List every circuit on the bridge.**
 
 ```text
-FROM NODE AS s WHERE s.part_id = 'S4'
-MATCH FRAGMENT f CONTAINING s TRANSITIVELY WITH DEPTH AS d
-WHERE d = 2
-RETURN NODE(f._owner).circuit AS circuit
-ORDER BY circuit
+FROM NODE AS x WHERE x.crossing = 'Bridge'
+MATCH FRAGMENT f CONTAINING x DIRECTLY
+RETURN EDGE(f._owner).circuit AS city, EDGE(f._owner).path_role AS route
+ORDER BY city, route
 ```
 
-| circuit |
-| --- |
-| Cooling |
-| Rinse |
-
-## Куда насос подаёт воду в каждом контуре? / Where does the pump send water in each circuit?
-
-```text
-FROM EDGE AS flow WHERE NODE(flow._from).unit_id = 'P7'
-MATCH FRAGMENT f CONTAINING flow DIRECTLY
-RETURN NODE(f._owner).circuit AS circuit, NODE(flow._to).unit_id AS destination
-ORDER BY circuit
-```
-
-| circuit | destination |
+| city | route |
 | --- | --- |
-| Cooling | Tank |
-| Rinse | Filter |
+| East | main |
+| North | backup |
+| North | main |
+| West | backup |
+| West | main |
+
+Узел моста входит в пять фрагментов. Владельцы этих фрагментов — пять разных рёбер каналов.
+
+## Направления без обходного пути
+
+**Find cities that lose both routes.**
+
+```text
+FROM NODE AS x WHERE x.crossing = 'Bridge'
+MATCH FRAGMENT f CONTAINING x DIRECTLY
+RETURN EDGE(f._owner).circuit AS city,
+       COUNT(DISTINCT EDGE(f._owner).path_role) AS lost
+GROUP BY city HAVING lost = 2
+ORDER BY city
+```
+
+| city | lost |
+| --- | --- |
+| North | 2 |
+| West | 2 |
+
+Здесь у каждого направления ровно два пути с разными ролями. Если оператор добавит третий путь, сравнивайте число затронутых путей с полным составом направления.
+
+[Повторить на 1 000 направлениях / Try 1,000 destinations](backbone.md)
+
+[Другие модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [MDB Query](../query.md)

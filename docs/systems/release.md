@@ -1,78 +1,139 @@
-# Управление релизами / Release Management
+# Отзыв базового образа в трёх регионах
 
-[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [Запуск / Setup](../payment.md) · [MDB Query](../query.md)
+[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english) · [Запуск в Workspace](../payment.md)
 
-В пятницу команда выпускает два сервиса. У каждого перехода из тестовой среды в рабочую свой граф со сборкой и проверкой. План выпуска объединяет оба перехода. На схеме видны две ветви одного релиза. Проверка схемы для `orders` завершилась ошибкой. Базовая проверка `cart` прошла.
+В реестре отозвали образ `runtime:17`. Команда платформы должна найти сервисы, которые надо пересобрать, и передать дежурным список действующих развёртываний по регионам. В истории остались и уже остановленные версии.
 
-![Управление релизами / Release Management](../brand/release.png)
+Одну сборку сервиса разворачивают в нескольких регионах. Ребро от реестра к региону хранит состояние развёртывания. Внутри ребра находится узел сборки, а в его фрагменте — зависимость от базового образа. От одного узла `runtime:17` можно подняться ко всем местам его использования.
 
-Оркестратор CI передаёт статусы проверок. Панель релизов раскрывает нужный переход и показывает блокирующую проверку. Решение о выпуске остальных сервисов принимает оркестратор по правилам команды.
+![Образы заказов и платежей используют runtime:17. Из шести развёртываний этих сервисов четыре действуют.](../brand/release.png)
 
 ## English
 
-The Friday release groups two promotions from stage to prod. Each promotion edge owns a build and its checks. The schema check failed for orders while the cart smoke test passed.
+**A base image recall across three regions**
 
-CI supplies check results. The release dashboard expands each promotion to explain a failure. The orchestrator applies the team’s rollout policy.
+The registry withdrew runtime:17. Four service builds were deployed across three regions. Each deployment edge contains a build whose own fragment records its base image. Find the builds to replace, then exclude retired deployments from the rollout list.
+
+<details>
+<summary>Diagram in English</summary>
+
+![Orders and payments share runtime:17. Four of their six deployments are live.](../brand/release.en.png)
+
+</details>
 
 ## Данные / Sample data
 
-Запустите демобазу и Workspace по [инструкции](../payment.md). Выполните блок `WRITE` один раз, затем каждый запрос отдельно. Все данные вымышлены.
+В [демобазе](../payment.md) выполните блок один раз. Затем запускайте запросы по отдельности. Все данные условные.
 
-Start the [demo and Workspace](../payment.md#english). Execute the write block once, then run each read query separately. All data is fictional.
+Run this block once in the [demo database](../payment.md#english), then run each query separately. All data is fictional.
+
+<details>
+<summary>Показать блок записи / Show the WRITE block</summary>
 
 ```text
 WRITE {
-  CREATE NODE AS stage SET env = 'stage';
-  CREATE NODE AS prod SET env = 'prod';
-  CREATE NODE AS gate SET check_id = 'schema', status = 'failed';
-  CREATE NODE AS ok SET check_id = 'smoke', status = 'passed';
-  CREATE NODE AS svc SET build_id = 'orders-7';
-  CREATE NODE AS other SET build_id = 'cart-3';
-  CREATE NODE AS wave SET wave = 'Friday';
-  CREATE EDGE FROM stage TO prod AS a SET deploy = 'orders';
-  CREATE EDGE FROM stage TO prod AS b SET deploy = 'cart';
-  CREATE EDGE FROM svc TO gate AS dep SET kind = 'needs';
-  CREATE EDGE FROM other TO ok AS dep2 SET kind = 'needs';
-  CREATE FRAGMENT FOR a AS f_a;
-  ADD svc TO f_a;
-  ADD gate TO f_a;
-  ADD dep TO f_a;
-  CREATE FRAGMENT FOR b AS f_b;
-  ADD other TO f_b;
-  ADD ok TO f_b;
-  ADD dep2 TO f_b;
-  CREATE FRAGMENT FOR wave AS f_wave;
-  ADD stage TO f_wave;
-  ADD prod TO f_wave;
-  ADD a TO f_wave;
-  ADD b TO f_wave;
-  RETURN a, b, wave
+  CREATE NODE AS registry SET registry_id = 'central';
+  CREATE NODE AS base17 SET base_image = 'runtime:17';
+  CREATE NODE AS base18 SET base_image = 'runtime:18';
+  CREATE NODE AS imgorders SET service_id = 'orders';
+  CREATE EDGE FROM imgorders TO base17 AS deporders SET kind = 'built_from';
+  CREATE FRAGMENT FOR imgorders AS f_imgorders;
+  ADD base17 TO f_imgorders; ADD deporders TO f_imgorders;
+  CREATE NODE AS imgcart SET service_id = 'cart';
+  CREATE EDGE FROM imgcart TO base18 AS depcart SET kind = 'built_from';
+  CREATE FRAGMENT FOR imgcart AS f_imgcart;
+  ADD base18 TO f_imgcart; ADD depcart TO f_imgcart;
+  CREATE NODE AS imgpay SET service_id = 'pay';
+  CREATE EDGE FROM imgpay TO base17 AS deppay SET kind = 'built_from';
+  CREATE FRAGMENT FOR imgpay AS f_imgpay;
+  ADD base17 TO f_imgpay; ADD deppay TO f_imgpay;
+  CREATE NODE AS imgsearch SET service_id = 'search';
+  CREATE EDGE FROM imgsearch TO base18 AS depsearch SET kind = 'built_from';
+  CREATE FRAGMENT FOR imgsearch AS f_imgsearch;
+  ADD base18 TO f_imgsearch; ADD depsearch TO f_imgsearch;
+  CREATE NODE AS zone0 SET region_id = 'eu';
+  CREATE EDGE FROM registry TO zone0 AS roll00 SET workload = 'orders', phase = 'live';
+  CREATE FRAGMENT FOR roll00 AS f_roll00;
+  ADD imgorders TO f_roll00;
+  CREATE EDGE FROM registry TO zone0 AS roll01 SET workload = 'cart', phase = 'live';
+  CREATE FRAGMENT FOR roll01 AS f_roll01;
+  ADD imgcart TO f_roll01;
+  CREATE EDGE FROM registry TO zone0 AS roll02 SET workload = 'pay', phase = 'retired';
+  CREATE FRAGMENT FOR roll02 AS f_roll02;
+  ADD imgpay TO f_roll02;
+  CREATE EDGE FROM registry TO zone0 AS roll03 SET workload = 'search', phase = 'live';
+  CREATE FRAGMENT FOR roll03 AS f_roll03;
+  ADD imgsearch TO f_roll03;
+  CREATE NODE AS zone1 SET region_id = 'us';
+  CREATE EDGE FROM registry TO zone1 AS roll10 SET workload = 'orders', phase = 'live';
+  CREATE FRAGMENT FOR roll10 AS f_roll10;
+  ADD imgorders TO f_roll10;
+  CREATE EDGE FROM registry TO zone1 AS roll11 SET workload = 'cart', phase = 'live';
+  CREATE FRAGMENT FOR roll11 AS f_roll11;
+  ADD imgcart TO f_roll11;
+  CREATE EDGE FROM registry TO zone1 AS roll12 SET workload = 'pay', phase = 'live';
+  CREATE FRAGMENT FOR roll12 AS f_roll12;
+  ADD imgpay TO f_roll12;
+  CREATE EDGE FROM registry TO zone1 AS roll13 SET workload = 'search', phase = 'live';
+  CREATE FRAGMENT FOR roll13 AS f_roll13;
+  ADD imgsearch TO f_roll13;
+  CREATE NODE AS zone2 SET region_id = 'ap';
+  CREATE EDGE FROM registry TO zone2 AS roll20 SET workload = 'orders', phase = 'retired';
+  CREATE FRAGMENT FOR roll20 AS f_roll20;
+  ADD imgorders TO f_roll20;
+  CREATE EDGE FROM registry TO zone2 AS roll21 SET workload = 'cart', phase = 'live';
+  CREATE FRAGMENT FOR roll21 AS f_roll21;
+  ADD imgcart TO f_roll21;
+  CREATE EDGE FROM registry TO zone2 AS roll22 SET workload = 'pay', phase = 'live';
+  CREATE FRAGMENT FOR roll22 AS f_roll22;
+  ADD imgpay TO f_roll22;
+  CREATE EDGE FROM registry TO zone2 AS roll23 SET workload = 'search', phase = 'live';
+  CREATE FRAGMENT FOR roll23 AS f_roll23;
+  ADD imgsearch TO f_roll23;
+  RETURN registry
 }
 ```
 
-## Какая проверка завершилась ошибкой в пятницу? / Which check failed on Friday?
+</details>
+
+## Какие сервисы пересобрать
+
+**Find builds that use the withdrawn image.**
 
 ```text
-FROM NODE AS w WHERE w.wave = 'Friday'
-MATCH MEMBER EDGE deploy IN FRAGMENT FRAGMENT_BY_ID(w._fragment)
-MATCH MEMBER NODE job IN FRAGMENT FRAGMENT_BY_ID(deploy._fragment)
-WHERE job.status = 'failed'
-RETURN deploy.deploy AS service, job.check_id AS blocker
+FROM NODE AS x WHERE x.base_image = 'runtime:17'
+MATCH FRAGMENT f CONTAINING x DIRECTLY
+RETURN NODE(f._owner).service_id AS service
+ORDER BY service
 ```
 
-| service | blocker |
-| --- | --- |
-| orders | schema |
-
-## Какой релиз затрагивает ошибка проверки схемы? / Which release does the failed schema check affect?
-
-```text
-FROM NODE AS job WHERE job.check_id = 'schema'
-MATCH FRAGMENT f CONTAINING job TRANSITIVELY WITH DEPTH AS d
-WHERE d = 2
-RETURN NODE(f._owner).wave AS affected_wave
-```
-
-| affected_wave |
+| service |
 | --- |
-| Friday |
+| orders |
+| pay |
+
+Корзина и поиск собраны на `runtime:18`. Они не попадают в список.
+
+## Где заменить работающие версии
+
+**Locate live deployments by region.**
+
+```text
+FROM NODE AS x WHERE x.base_image = 'runtime:17'
+MATCH FRAGMENT f CONTAINING x TRANSITIVELY WITH DEPTH AS d
+WHERE d = 2 AND EDGE(f._owner).phase = 'live'
+RETURN NODE(EDGE(f._owner)._to).region_id AS region,
+       EDGE(f._owner).workload AS service
+ORDER BY region, service
+```
+
+| region | service |
+| --- | --- |
+| ap | pay |
+| eu | orders |
+| us | orders |
+| us | pay |
+
+На первом уровне находятся две сборки, на втором — шесть развёртываний. Два уже остановлены, остаются четыре.
+
+[Другие модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [MDB Query](../query.md)

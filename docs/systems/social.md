@@ -1,86 +1,110 @@
-# Анализ социальных сетей / Social Network Analysis
+# Сеть научного сотрудничества
 
-[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [Запуск / Setup](../payment.md) · [MDB Query](../query.md)
+[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english) · [Запуск в Workspace](../payment.md)
 
-Studio и Lab ведут два проекта в рамках программы Atlas. Каждый проект представлен ребром между организациями. Внутри ребра хранится граф рабочих контактов сотрудников. Мира участвует в обоих проектах, Сэм — только в Design.
+В годовом отчёте консорциума четыре института из разных стран отчитались о совместных публикациях. Статья трёх институтов попадает сразу в три пары соавторов. Если сложить отчёты по парам, результат окажется завышенным.
 
-![Анализ социальных сетей / Social Network Analysis](../brand/social.png)
+У каждой пары институтов есть одно ребро. Направление задаёт порядок в реестре и не означает старшинства. Внутри ребра собраны совместные статьи. У каждой статьи один узел на весь консорциум. Поэтому можно посчитать и активность каждой пары, и число уникальных работ.
 
-Аналитик сравнивает состав команд с фактическими контактами. Второй запрос исключает исходящие сообщения Миры из выборки. В модели остаётся контакт Сэма и Ари в Design. Такой срез показывает зависимость от участника в пределах записанных контактов.
+![Три пары институтов учитывают статью Atlas. В шести отчётах девять записей о пяти разных статьях.](../brand/social.png)
 
 ## English
 
-Studio and Lab collaborate on two Atlas projects. People belong to organizations, while exchanges belong to the project edges. Mira participates in both projects and Sam in Design only.
+**A research consortium’s publication network**
 
-An analyst compares team membership and observed exchanges. Filtering out Mira’s outgoing messages leaves a Design contact between Sam and Ari. This is a snapshot of recorded interactions.
+Four institutes report joint papers by partner. A three-institute paper appears under three pairs. An edge represents an unordered partnership stored once, with a fragment of shared publication nodes. Compare the number of pair entries with the number of distinct papers across the consortium.
+
+<details>
+<summary>Diagram in English</summary>
+
+![Three partnerships count Atlas. Six reports contain nine entries for five distinct papers.](../brand/social.en.png)
+
+</details>
 
 ## Данные / Sample data
 
-Запустите демобазу и Workspace по [инструкции](../payment.md). Выполните блок `WRITE` один раз, затем каждый запрос отдельно. Все данные вымышлены.
+В [демобазе](../payment.md) выполните блок один раз. Затем запускайте запросы по отдельности. Все данные условные.
 
-Start the [demo and Workspace](../payment.md#english). Execute the write block once, then run each read query separately. All data is fictional.
+Run this block once in the [demo database](../payment.md#english), then run each query separately. All data is fictional.
+
+<details>
+<summary>Показать блок записи / Show the WRITE block</summary>
 
 ```text
 WRITE {
-  CREATE NODE AS a SET org = 'Studio';
-  CREATE NODE AS b SET org = 'Lab';
-  CREATE NODE AS x SET person = 'Mira';
-  CREATE NODE AS y SET person = 'Lee';
-  CREATE NODE AS z SET person = 'Ari';
-  CREATE NODE AS u SET person = 'Sam';
-  CREATE NODE AS project SET program = 'Atlas';
-  CREATE EDGE FROM a TO b AS p SET channel = 'Research';
-  CREATE EDGE FROM a TO b AS q SET channel = 'Design';
-  CREATE EDGE FROM x TO y AS e SET contact = 'review';
-  CREATE EDGE FROM x TO z AS e2 SET contact = 'brief';
-  CREATE EDGE FROM u TO z AS e3 SET contact = 'sync';
-  CREATE FRAGMENT FOR a AS f_a;
-  ADD x TO f_a;
-  ADD u TO f_a;
-  CREATE FRAGMENT FOR b AS f_b;
-  ADD y TO f_b;
-  ADD z TO f_b;
-  CREATE FRAGMENT FOR p AS f_p;
-  ADD x TO f_p;
-  ADD y TO f_p;
-  ADD e TO f_p;
-  CREATE FRAGMENT FOR q AS f_q;
-  ADD x TO f_q;
-  ADD z TO f_q;
-  ADD u TO f_q;
-  ADD e2 TO f_q;
-  ADD e3 TO f_q;
-  CREATE FRAGMENT FOR project AS f_project;
-  ADD p TO f_project;
-  ADD q TO f_project;
-  RETURN a, b, p, q, project
+  CREATE NODE AS labTokyo SET institute = 'Tokyo';
+  CREATE NODE AS labParis SET institute = 'Paris';
+  CREATE NODE AS labLima SET institute = 'Lima';
+  CREATE NODE AS labCairo SET institute = 'Cairo';
+  CREATE NODE AS paperAtlas SET publication = 'Atlas';
+  CREATE NODE AS paperSpectra SET publication = 'Spectra';
+  CREATE NODE AS paperOcean SET publication = 'Ocean';
+  CREATE NODE AS paperSignal SET publication = 'Signal';
+  CREATE NODE AS paperPolar SET publication = 'Polar';
+  CREATE EDGE FROM labTokyo TO labParis AS pair0 SET pair_id = 'C1';
+  CREATE FRAGMENT FOR pair0 AS f_pair0;
+  ADD paperAtlas TO f_pair0; ADD paperSpectra TO f_pair0;
+  CREATE EDGE FROM labParis TO labLima AS pair1 SET pair_id = 'C2';
+  CREATE FRAGMENT FOR pair1 AS f_pair1;
+  ADD paperAtlas TO f_pair1; ADD paperOcean TO f_pair1;
+  CREATE EDGE FROM labTokyo TO labLima AS pair2 SET pair_id = 'C3';
+  CREATE FRAGMENT FOR pair2 AS f_pair2;
+  ADD paperAtlas TO f_pair2;
+  CREATE EDGE FROM labCairo TO labParis AS pair3 SET pair_id = 'C4';
+  CREATE FRAGMENT FOR pair3 AS f_pair3;
+  ADD paperSpectra TO f_pair3; ADD paperSignal TO f_pair3;
+  CREATE EDGE FROM labCairo TO labTokyo AS pair4 SET pair_id = 'C5';
+  CREATE FRAGMENT FOR pair4 AS f_pair4;
+  ADD paperSpectra TO f_pair4;
+  CREATE EDGE FROM labLima TO labCairo AS pair5 SET pair_id = 'C6';
+  CREATE FRAGMENT FOR pair5 AS f_pair5;
+  ADD paperPolar TO f_pair5;
+  CREATE NODE AS network SET network_id = 'Consortium';
+  CREATE FRAGMENT FOR network AS f_network;
+  ADD pair0 TO f_network; ADD pair1 TO f_network; ADD pair2 TO f_network;
+  ADD pair3 TO f_network; ADD pair4 TO f_network; ADD pair5 TO f_network;
+  RETURN network
 }
 ```
 
-## Кому и по какому поводу писала Мира? / Who heard from Mira and why?
+</details>
+
+## Откуда взялись три записи об одной статье
+
+**Trace one paper to every partner pair.**
 
 ```text
-FROM NODE AS person WHERE person.person = 'Mira'
-MATCH (person)-[e]->(peer)
-MATCH FRAGMENT f CONTAINING e DIRECTLY
-RETURN peer.person AS colleague, e.contact AS contact
-ORDER BY colleague
+FROM NODE AS paper WHERE paper.publication = 'Atlas'
+MATCH FRAGMENT f CONTAINING paper DIRECTLY
+RETURN NODE(EDGE(f._owner)._from).institute AS partner_a,
+       NODE(EDGE(f._owner)._to).institute AS partner_b
+ORDER BY partner_a, partner_b
 ```
 
-| colleague | contact |
+| partner_a | partner_b |
 | --- | --- |
-| Ari | brief |
-| Lee | review |
+| Paris | Lima |
+| Tokyo | Lima |
+| Tokyo | Paris |
 
-## В каких проектах остаются контакты других участников? / Which projects retain exchanges from other senders?
+Три связи описывают один коллектив авторов. В графе статья Atlas существует в одном экземпляре.
+
+## Сколько работ включить в общий отчёт
+
+**Count distinct publications across all six pairs.**
 
 ```text
-FROM EDGE AS e WHERE e.contact IS NOT NULL AND NODE(e._from).person <> 'Mira'
-MATCH FRAGMENT f CONTAINING e DIRECTLY
-RETURN EDGE(f._owner).channel AS channel, NODE(e._from).person AS sender,
-       NODE(e._to).person AS recipient
+FROM NODE AS net WHERE net.network_id = 'Consortium'
+MATCH MEMBER EDGE pair IN FRAGMENT FRAGMENT_BY_ID(net._fragment)
+MATCH MEMBER NODE paper IN FRAGMENT FRAGMENT_BY_ID(pair._fragment)
+RETURN COUNT(DISTINCT pair._id) AS pairs, COUNT(*) AS entries,
+       COUNT(DISTINCT paper._id) AS papers
 ```
 
-| channel | sender | recipient |
+| pairs | entries | papers |
 | --- | --- | --- |
-| Design | Sam | Ari |
+| 6 | 9 | 5 |
+
+В отчёте консорциума пять статей. Atlas и Spectra встречаются по три раза, остальные три работы — по одному разу. Сопоставление публикаций по идентификаторам выполняется до загрузки.
+
+[Другие модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [MDB Query](../query.md)

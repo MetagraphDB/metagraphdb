@@ -1,74 +1,133 @@
-# Управление мастер-данными / Master Data Management
+# Прослеживаемость серийных изделий
 
-[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [Запуск / Setup](../payment.md) · [MDB Query](../query.md)
+[Все модели](../../README.md#что-можно-построить-на-metagraphdb) · [English](#english) · [Запуск в Workspace](../payment.md)
 
-В портфеле Coast две организации используют адрес Dock-4. CRM хранит его как адрес офиса North, ERP — как адрес доставки Harbor. Внутри каждой мастер-записи хранится связь с общим адресом. Назначение адреса записано на этой связи.
+Поставщик отзывает партию ячеек L42. Два завода установили их в аккумуляторы одной модели. У каждого аккумулятора есть серийный номер, у каждой отгрузки — накладная. В одной отгрузке могут оказаться изделия с ячейками из разных партий.
 
-![Управление мастер-данными / Master Data Management](../brand/mdm.png)
+Партия — общий узел в справочнике обоих заводов. Серийное изделие включает её в свой состав. Отгрузка — ребро между заводом и складом, внутри которого лежат изделия из накладной. Сначала найдём все накладные с этой партией, затем выделим в них конкретные серийные номера.
 
-После сопоставления идентификаторов интеграционный сервис записывает связи с CRM и ERP. Перед исправлением адреса оператор видит затронутые записи и назначение адреса в каждой из них. Если переезжает только офис, для North можно указать новый адрес, сохранив Dock-4 для Harbor.
+![Из четырёх накладных три включают изделия с ячейками L42. На центральном складе таких изделий два.](../brand/mdm.png)
 
 ## English
 
-Two Coast accounts share Dock-4. The CRM record uses it as North’s office and the ERP record as Harbor’s shipping address. Each master record owns a graph in which the edge carries the address role.
+**Tracing serialized products across two plants**
 
-An integration service supplies matched records. A data steward checks address roles before editing. If only the office moves, North can use a new address while Harbor keeps Dock-4.
+A supplier recalls cell lot L42. Two plants used it to assemble battery packs of the same model. Each pack contains a reference to its lot. Each shipment edge contains the packs on its manifest. Find the affected warehouses and give each one the serial numbers to inspect.
+
+<details>
+<summary>Diagram in English</summary>
+
+![Three manifests include L42 packs. Central received two of them.](../brand/mdm.en.png)
+
+</details>
 
 ## Данные / Sample data
 
-Запустите демобазу и Workspace по [инструкции](../payment.md). Выполните блок `WRITE` один раз, затем каждый запрос отдельно. Все данные вымышлены.
+В [демобазе](../payment.md) выполните блок один раз. Затем запускайте запросы по отдельности. Все данные условные.
 
-Start the [demo and Workspace](../payment.md#english). Execute the write block once, then run each read query separately. All data is fictional.
+Run this block once in the [demo database](../payment.md#english), then run each query separately. All data is fictional.
+
+<details>
+<summary>Показать блок записи / Show the WRITE block</summary>
 
 ```text
 WRITE {
-  CREATE NODE AS hq SET account = 'North';
-  CREATE NODE AS branch SET account = 'Harbor';
-  CREATE NODE AS crm SET system_id = 'CRM-17';
-  CREATE NODE AS erp SET system_id = 'ERP-88';
-  CREATE NODE AS addr SET address_id = 'Dock-4';
-  CREATE NODE AS area SET portfolio = 'Coast';
-  CREATE EDGE FROM crm TO addr AS e SET usage = 'office';
-  CREATE EDGE FROM erp TO addr AS e2 SET usage = 'shipping';
-  CREATE FRAGMENT FOR hq AS f_hq;
-  ADD crm TO f_hq;
-  ADD addr TO f_hq;
-  ADD e TO f_hq;
-  CREATE FRAGMENT FOR branch AS f_branch;
-  ADD erp TO f_branch;
-  ADD addr TO f_branch;
-  ADD e2 TO f_branch;
-  CREATE FRAGMENT FOR area AS f_area;
-  ADD hq TO f_area;
-  ADD branch TO f_area;
-  RETURN hq, branch, area
+  CREATE NODE AS lot41 SET cell_lot = 'L41';
+  CREATE NODE AS lot42 SET cell_lot = 'L42';
+  CREATE NODE AS lot43 SET cell_lot = 'L43';
+  CREATE NODE AS plantEast SET factory = 'East';
+  CREATE NODE AS plantWest SET factory = 'West';
+  CREATE NODE AS depotPort SET warehouse = 'Port';
+  CREATE NODE AS depotCentral SET warehouse = 'Central';
+  CREATE NODE AS depotSouth SET warehouse = 'South';
+  CREATE NODE AS pack00 SET pack_id = 'E-11', sku = 'B80';
+  CREATE FRAGMENT FOR pack00 AS f_pack00;
+  ADD lot41 TO f_pack00;
+  CREATE NODE AS pack01 SET pack_id = 'E-12', sku = 'B80';
+  CREATE FRAGMENT FOR pack01 AS f_pack01;
+  ADD lot42 TO f_pack01;
+  CREATE EDGE FROM plantEast TO depotPort AS ship0 SET manifest = 'S1';
+  CREATE FRAGMENT FOR ship0 AS f_ship0;
+  ADD pack00 TO f_ship0; ADD pack01 TO f_ship0;
+  CREATE NODE AS pack10 SET pack_id = 'W-21', sku = 'B80';
+  CREATE FRAGMENT FOR pack10 AS f_pack10;
+  ADD lot42 TO f_pack10;
+  CREATE NODE AS pack11 SET pack_id = 'W-22', sku = 'B80';
+  CREATE FRAGMENT FOR pack11 AS f_pack11;
+  ADD lot42 TO f_pack11;
+  CREATE NODE AS pack12 SET pack_id = 'W-23', sku = 'B80';
+  CREATE FRAGMENT FOR pack12 AS f_pack12;
+  ADD lot43 TO f_pack12;
+  CREATE EDGE FROM plantWest TO depotCentral AS ship1 SET manifest = 'S2';
+  CREATE FRAGMENT FOR ship1 AS f_ship1;
+  ADD pack10 TO f_ship1; ADD pack11 TO f_ship1; ADD pack12 TO f_ship1;
+  CREATE NODE AS pack20 SET pack_id = 'W-31', sku = 'B80';
+  CREATE FRAGMENT FOR pack20 AS f_pack20;
+  ADD lot43 TO f_pack20;
+  CREATE NODE AS pack21 SET pack_id = 'W-32', sku = 'B80';
+  CREATE FRAGMENT FOR pack21 AS f_pack21;
+  ADD lot43 TO f_pack21;
+  CREATE EDGE FROM plantWest TO depotSouth AS ship2 SET manifest = 'S3';
+  CREATE FRAGMENT FOR ship2 AS f_ship2;
+  ADD pack20 TO f_ship2; ADD pack21 TO f_ship2;
+  CREATE NODE AS pack30 SET pack_id = 'E-41', sku = 'B80';
+  CREATE FRAGMENT FOR pack30 AS f_pack30;
+  ADD lot41 TO f_pack30;
+  CREATE NODE AS pack31 SET pack_id = 'E-42', sku = 'B80';
+  CREATE FRAGMENT FOR pack31 AS f_pack31;
+  ADD lot42 TO f_pack31;
+  CREATE EDGE FROM plantEast TO depotSouth AS ship3 SET manifest = 'S4';
+  CREATE FRAGMENT FOR ship3 AS f_ship3;
+  ADD pack30 TO f_ship3; ADD pack31 TO f_ship3;
+  RETURN lot42
 }
 ```
 
-## Какие записи используют Dock-4 и для чего? / Which records use Dock-4 and why?
+</details>
+
+## Накладные для проверки
+
+**Find affected manifests.**
 
 ```text
-FROM EDGE AS e WHERE NODE(e._to).address_id = 'Dock-4'
-MATCH FRAGMENT f CONTAINING e DIRECTLY
-RETURN NODE(f._owner).account AS account,
-       NODE(e._from).system_id AS record_id, e.usage AS purpose
-ORDER BY account
-```
-
-| account | record_id | purpose |
-| --- | --- | --- |
-| Harbor | ERP-88 | shipping |
-| North | CRM-17 | office |
-
-## Какому портфелю принадлежит запись CRM через мастер-запись? / Which portfolio contains the CRM record?
-
-```text
-FROM NODE AS rec WHERE rec.system_id = 'CRM-17'
-MATCH FRAGMENT f CONTAINING rec TRANSITIVELY WITH DEPTH AS d
+FROM NODE AS lot WHERE lot.cell_lot = 'L42'
+MATCH FRAGMENT f CONTAINING lot TRANSITIVELY WITH DEPTH AS d
 WHERE d = 2
-RETURN NODE(f._owner).portfolio AS portfolio
+RETURN EDGE(f._owner).manifest AS shipment,
+       NODE(EDGE(f._owner)._to).warehouse AS depot
+ORDER BY shipment
 ```
 
-| portfolio |
-| --- |
-| Coast |
+| shipment | depot |
+| --- | --- |
+| S1 | Port |
+| S2 | Central |
+| S4 | South |
+
+В накладной S2 два затронутых изделия. Обратный обход возвращает общий фрагмент отгрузки один раз.
+
+## Серийные номера для каждого склада
+
+**List the individual packs to inspect.**
+
+```text
+FROM NODE AS depotNode WHERE depotNode.warehouse IS NOT NULL
+MATCH (depotNode)<-[s]-(factory) WHERE s.manifest IS NOT NULL
+MATCH MEMBER NODE pack IN FRAGMENT FRAGMENT_BY_ID(s._fragment)
+MATCH MEMBER NODE lot IN FRAGMENT FRAGMENT_BY_ID(pack._fragment)
+WHERE lot.cell_lot = 'L42'
+RETURN depotNode.warehouse AS depot, s.manifest AS shipment,
+       pack.pack_id AS serial
+ORDER BY depot, serial
+```
+
+| depot | shipment | serial |
+| --- | --- | --- |
+| Central | S2 | W-21 |
+| Central | S2 | W-22 |
+| Port | S1 | E-12 |
+| South | S4 | E-42 |
+
+Переход через каждый аккумулятор сохраняет оба номера из S2. На склад South пришли две накладные, но изделия из S3 собраны на ячейках L43.
+
+[Другие модели](../../README.md#что-можно-построить-на-metagraphdb) · [All models](../../README.en.md#what-can-you-build-with-metagraphdb) · [MDB Query](../query.md)
