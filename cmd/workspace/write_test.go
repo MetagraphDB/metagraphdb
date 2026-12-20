@@ -255,6 +255,13 @@ func TestSecurityPreflight(t *testing.T) {
 		{"CREATE ROLE accountant", true, true, http.StatusForbidden},
 		{"GRANT accountant TO alice", true, true, http.StatusForbidden},
 		{"SHOW CURRENT USER", true, true, http.StatusOK},
+		{"SHOW AVAILABLE DOMAINS", true, true, http.StatusOK},
+		{"SHOW CURRENT PRIVILEGES", true, true, http.StatusOK},
+		{"SHOW EXPOSURES", true, true, http.StatusOK},
+		{"SHOW INCOMING EXPOSURES", true, true, http.StatusOK},
+		{"LOGIN", true, true, http.StatusOK},
+		{"LOGOUT", true, true, http.StatusOK},
+		{"LOGIN; CREATE ROLE x", true, true, http.StatusBadRequest},
 		{"EXPLAIN ACCESS FOR alice READ ON NODE 'node-1:1'", true, true, http.StatusOK},
 		{"UNEXPOSE EDGE 'edge-1:1' FROM DOMAIN crm", true, false, http.StatusOK},
 	} {

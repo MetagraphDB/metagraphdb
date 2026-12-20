@@ -1,0 +1,138 @@
+@font-face {
+  font-family: Manrope;
+  src: url(Manrope_400Regular.woff) format("woff");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: Manrope;
+  src: url(Manrope_700Bold.woff) format("woff");
+  font-weight: 700;
+  font-display: swap;
+}
+/* Shared surfaces and states for the shell, menus and query frames. */
+:root {
+  --paper: #ffffff;
+  --surface: #f6f7fa;
+  --canvas: #fbfcfe;
+  --zone-0: #6e49bb;
+  --zone-1: #0c706b;
+  --zone-2: #285fb4;
+  --zone-3: #a73d71;
+  --zone-4: #876019;
+  --dot: #e1e5ed;
+  --popup: #fff;
+  --ink: #202432;
+  --muted: #596478;
+  --line: #dfe3eb;
+  --border: #c7cedb;
+  --hover: #edf0f5;
+  --soft: #e9efff;
+  --blue: #3154c5;
+  --primary: #395bda;
+  --pressed: #2847bc;
+  --keyword: #3656ca;
+  --literal: #0f7461;
+  --danger: #a52d45;
+  --danger-bg: #fff0f1;
+  --warning: #8a500f;
+  --warning-bg: #fff4df;
+  --ok: #12624e;
+  --ok-bg: #eefaf5;
+  --shadow: 0 4px 14px #14203a12;
+}
+body.dark {
+  color-scheme: dark;
+  --paper: #191b20;
+  --surface: #14161a;
+  --canvas: #121419;
+  --zone-0: #c1a5ff;
+  --zone-1: #65d7c7;
+  --zone-2: #8cb9ff;
+  --zone-3: #ffa4c9;
+  --zone-4: #f2c177;
+  --dot: #272a32;
+  --popup: #21242b;
+  --ink: #e6e8ee;
+  --muted: #a8b0c1;
+  --line: #2d3038;
+  --border: #454b58;
+  --hover: #282c34;
+  --soft: #25304d;
+  --blue: #a4bbff;
+  --primary: #405bd2;
+  --pressed: #4c65d8;
+  --keyword: #a9bcff;
+  --literal: #78d8bd;
+  --danger: #ff9caa;
+  --danger-bg: #392029;
+  --warning: #f3c483;
+  --warning-bg: #362d20;
+  --ok: #83dfc4;
+  --ok-bg: #19342e;
+  --shadow: none;
+}
+body {
+  font-family: Manrope, system-ui, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  accent-color: var(--primary);
+  scrollbar-color: var(--border) transparent;
+  scrollbar-width: thin;
+}
+[data-icon],
+.lock {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+button,
+input,
+select,
+summary {
+  border-radius: 5px;
+}
+button:hover,
+summary:hover,
+.examples:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+:is(button, summary, select, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+button.primary,
+#tableTools #plotRows:enabled {
+  background: var(--primary);
+  color: white;
+  box-shadow: none;
+}
+button.primary:enabled:hover,
+#tableTools #plotRows:enabled:hover {
+  background: var(--pressed);
+  color: white;
+}
+button.primary:focus-visible {
+  outline-color: white;
+}
+input:not([type="checkbox"]),
+select,
+option {
+  color: var(--ink);
+  background: var(--paper);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+}
+.actionMenu,
+dialog,
+#completions,
+.choices {
+  background: var(--popup);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  box-shadow: var(--shadow);
+}

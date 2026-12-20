@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -113,13 +114,19 @@ func readQuery(w http.ResponseWriter, r *http.Request, forceReadOnly bool) (*pb.
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return nil, ""
 		}
-		if readOnly && !strings.EqualFold(tokens[0], "show") && !strings.EqualFold(tokens[0], "explain") {
+		// Session creation/revocation does not modify the catalog or graph.
+		op := strings.ToLower(tokens[0])
+		mutation := op != "show" && op != "explain" && op != "login" && op != "logout"
+		if readOnly && mutation {
 			http.Error(w, "Только чтение", http.StatusForbidden)
 			return nil, ""
 		}
 		if r.Header.Get("X-MDB-Authorization") == "" {
 			http.Error(w, "Для управления доступом войдите в базу", http.StatusUnauthorized)
 			return nil, ""
+		}
+		if mutation {
+			return req, `{"serverPlan":true}`
 		}
 		return req, ""
 	}
@@ -256,7 +263,15 @@ func gateway(defaultTarget string, metadata, forceReadOnly bool) http.HandlerFun
 		}
 		var result proto.Message
 		if metadata {
-			result, err = client.Metadata(ctx, &pb.NoOp{})
+			var trailers grpcmeta.MD
+			result, err = client.Metadata(ctx, &pb.NoOp{}, grpc.Trailer(&trailers))
+			if err == nil {
+				for _, key := range []string{"role", "position", "ready", "epoch"} {
+					if v := trailers.Get("metagraph-" + key); len(v) == 1 {
+						w.Header().Set("X-MDB-"+key, v[0])
+					}
+				}
+			}
 		} else {
 			result, err = client.Query(ctx, request)
 		}
@@ -272,9 +287,34 @@ func gateway(defaultTarget string, metadata, forceReadOnly bool) http.HandlerFun
 			case codes.Unauthenticated:
 				http.Error(w, "Проверьте пользователя и пароль", http.StatusUnauthorized)
 			case codes.PermissionDenied:
-				http.Error(w, "Нет доступа", http.StatusForbidden)
+				if metadata {
+					http.Error(w, "Нет доступа к домену. Проверьте домен и право USAGE.", http.StatusForbidden)
+				} else {
+					http.Error(w, "Нет доступа к операции в текущем домене.", http.StatusForbidden)
+				}
+			case codes.ResourceExhausted:
+				message := "Превышен лимит сервера. Уменьшите выборку или добавьте LIMIT."
+				for _, d := range status.Convert(err).Details() {
+					if info, ok := d.(*errdetails.ErrorInfo); ok && info.Domain == "metagraph-db" {
+						if info.Reason == "WORK_BUDGET" {
+							message = "Исчерпан бюджет выполнения запроса."
+						}
+						message += " " + info.Reason + " " + info.Metadata["limit"]
+					}
+				}
+				http.Error(w, message, http.StatusRequestEntityTooLarge)
 			case codes.Unavailable, codes.Unimplemented:
-				http.Error(w, "MetagraphDB недоступна по адресу "+target+". Проверьте адрес, порт и запуск сервера.", http.StatusBadGateway)
+				message := "MetagraphDB недоступна по адресу " + target + ". Проверьте адрес, порт и запуск сервера."
+				cause := strings.ToLower(status.Convert(err).Message())
+				switch {
+				case strings.Contains(cause, "x509:"):
+					message = "Сертификат TLS не прошёл проверку. Проверьте имя сервера, срок действия и доверенный центр сертификации."
+				case strings.Contains(cause, "tls:") || strings.Contains(cause, "handshake"):
+					message = "Не удалось установить TLS. Проверьте настройки сервера и порт."
+				case strings.Contains(cause, "no such host") || strings.Contains(cause, "lookup "):
+					message = "Не удалось определить адрес сервера. Проверьте имя хоста и DNS на стороне Workspace."
+				}
+				http.Error(w, message, http.StatusBadGateway)
 			case codes.DeadlineExceeded:
 				http.Error(w, "Истекло время ожидания ответа от "+target, http.StatusGatewayTimeout)
 			default:

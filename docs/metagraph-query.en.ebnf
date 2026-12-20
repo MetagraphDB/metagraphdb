@@ -73,7 +73,8 @@ AccessStatement = "LOGIN" | "LOGOUT" | AccountStatement
   | "REVOKE" ( word | Rights "ON" AccessResource ) "FROM" word
   | "EXPOSE" ObjectKind AccessID "TO" "DOMAIN" word "USING" "POLICY" CatalogName
   | "UNEXPOSE" ObjectKind AccessID "FROM" "DOMAIN" word
-  | "SHOW" ( "CURRENT" ( "USER" | "ROLES" | "DOMAIN" )
+  | "SHOW" ( "CURRENT" ( "USER" | "ROLES" | "DOMAIN" | "PRIVILEGES" )
+           | "AVAILABLE" "DOMAINS" | [ "INCOMING" ] "EXPOSURES"
            | "USERS" | "ROLES" | "DOMAINS" | "POLICIES"
            | ( "GRANTS" | "EFFECTIVE" "PRIVILEGES" ) "FOR" word )
   | "EXPLAIN" "ACCESS" "FOR" word Right "ON" ObjectKind AccessID .

@@ -1,0 +1,48 @@
+.actionMenu {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  min-width: 194px;
+  max-width: calc(100vw - 10px);
+  max-height: calc(100vh - 10px);
+  overflow: auto;
+  padding: 4px;
+}
+.actionMenu button {
+  display: block;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 400;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+}
+.actionMenu button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.actionMenu button:enabled:is(:hover, :focus-visible) {
+  background: var(--soft);
+  color: var(--blue);
+}
+
+.actionMenu [role="menuitemcheckbox"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.actionMenu [role="menuitemcheckbox"]::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  transform: rotate(-45deg);
+  border-left: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+}
+.actionMenu [aria-checked="true"]::after {
+  border-color: var(--blue);
+}

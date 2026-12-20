@@ -540,12 +540,34 @@ func (p *control) expose(add bool, req *pb.QueryRequest, tx *db.MetagraphDb) err
 
 func (p *control) show() error {
 	what := strings.ToLower(p.take())
+	if what == "available" {
+		p.need("domains")
+		candidate := *p.s
+		for domain := range p.s.Catalog.Domains {
+			candidate.Domain = domain
+			if candidate.Can("domain", domain, "usage") {
+				p.output = append(p.output, domain)
+			}
+		}
+		return nil
+	}
 	if what == "current" {
 		switch strings.ToLower(p.take()) {
 		case "user":
 			p.output = []string{p.s.User}
 		case "domain":
 			p.output = []string{p.s.Domain}
+		case "privileges":
+			// Only report catalog grants for this principal in the active
+			// domain. File policies can narrow grants in combined mode.
+			if p.s.Mode != "file" {
+				for _, rule := range p.s.Catalog.Grants {
+					if p.s.Roles[rule.Role] && (rule.Domain == "" || rule.Domain == p.s.Domain) {
+						data, _ := json.Marshal(rule)
+						p.output = append(p.output, string(data))
+					}
+				}
+			}
 		case "roles":
 			for n := range p.s.Roles {
 				p.output = append(p.output, n)
@@ -559,6 +581,24 @@ func (p *control) show() error {
 		return sec.Denied
 	}
 	switch what {
+	case "exposures", "incoming":
+		if what == "incoming" {
+			p.need("exposures")
+		}
+		for key, destinations := range p.s.Catalog.Exposures {
+			id, err := graphid.Unmarshall(key)
+			if err != nil {
+				return err
+			}
+			owner := p.s.Object(id, nil).Owner
+			for dest, policy := range destinations {
+				if what == "incoming" && dest != p.s.Domain || what == "exposures" && owner != p.s.Domain {
+					continue
+				}
+				data, _ := json.Marshal(map[string]string{"id": id.Text(), "owner": owner, "domain": dest, "policy": policy})
+				p.output = append(p.output, string(data))
+			}
+		}
 	case "users":
 		for n := range p.i.Users {
 			p.output = append(p.output, n)

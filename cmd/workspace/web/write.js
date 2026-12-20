@@ -9,10 +9,10 @@ const writeExamples = {
   "Создать маршрут": {
     get text() {
       return `WRITE {
-  CREATE NODE AS a SET a.name = '${t("Москва")}';
-  CREATE NODE AS b SET b.name = '${t("Казань")}';
+  CREATE NODE AS a SET a.name = '${tr("Москва")}';
+  CREATE NODE AS b SET b.name = '${tr("Казань")}';
   CREATE EDGE FROM a TO b AS e SET
-    e.name = '${t("Маршрут")}', e.distance = 820, e.duration = duration('12h');
+    e.name = '${tr("Маршрут")}', e.distance = 820, e.duration = duration('12h');
   RETURN a, e, b
 }`;
     },
@@ -27,8 +27,8 @@ const writeExamples = {
   "rows": {"rowBatch": {
     "columns": [{"name":"city","type":"QUERY_INPUT_TYPE_STRING"}],
     "rows": [
-      {"values":[{"stringValue":"${t("Самара")}"}]},
-      {"values":[{"stringValue":"${t("Уфа")}"}]}
+      {"values":[{"stringValue":"${tr("Самара")}"}]},
+      {"values":[{"stringValue":"${tr("Уфа")}"}]}
     ]
   }}
 }`;
@@ -43,7 +43,7 @@ const writeExamples = {
     get params() {
       return `{
   "id": {"graphId":"node-1:1"},
-  "name": {"stringValue":"${t("Новое имя")}"}
+  "name": {"stringValue":"${tr("Новое имя")}"}
 }`;
     },
   },
@@ -59,43 +59,15 @@ const writeExamples = {
   },
 };
 
-const readOnly = $("readOnly");
-let forceReadOnly = false;
-function accessKey() {
-  return (
-    "mdb.readOnly." +
-    $("connection")
-      .value.trim()
-      .replace(/^grpc:\/\//, "")
-      .toLowerCase()
-  );
-}
-function loadAccess() {
-  let saved = false;
-  try {
-    saved = sessionStorage.getItem(accessKey()) === "true";
-  } catch {}
-  readOnly.checked = forceReadOnly || saved;
-  readOnly.disabled = forceReadOnly;
-  accessHint();
-}
-function accessHint() {
-  $("access").title = forceReadOnly
-    ? t("Запись запрещена при запуске Workspace")
-    : t("Действует для этого адреса в текущей вкладке");
-}
-readOnly.onchange = () => {
-  try {
-    sessionStorage.setItem(accessKey(), String(readOnly.checked));
-  } catch {}
-};
+const workspace = window.parent.attach(window);
+const restricted = ["Production", "Staging"].includes(workspace.p.environment);
 const params = $("parameters");
 function paramsVisible(visible) {
   $("paramsPanel").hidden = !visible;
   $("paramsButton").setAttribute("aria-expanded", String(visible));
 }
 function updateParamsButton() {
-  $("paramsButton").textContent = params.value.trim() ? t("Параметры •") : t("Параметры");
+  $("paramsLabel").textContent = params.value.trim() ? tr("Параметры •") : tr("Параметры");
 }
 function setParams(value = "") {
   params.value = value;
@@ -110,10 +82,11 @@ function queryBody(text, parameters) {
   if (!parameters) return text;
   try {
     const input = JSON.parse(parameters);
-    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error("Ожидается объект JSON.");
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw Error(tr("Ожидается объект JSON."));
   } catch (err) {
     paramsVisible(true);
-    throw Error("Проверьте параметры. " + err.message);
+    throw Error(tr("Проверьте параметры. ") + err.message);
   }
   return '{"text":' + JSON.stringify(text) + ',"typedParameters":' + parameters + "}";
 }
@@ -143,23 +116,24 @@ function reportWrite(write) {
   if (!write) return;
   const title = document.createElement("strong");
   if (write.serverPlan) {
-    title.textContent = t("✓ Запрос записи выполнен");
+    title.textContent = tr("✓ Запрос записи выполнен");
     report.append(title);
     return;
   }
-  title.textContent = write.rows ? t("✓ Запись выполнена") : t("Пакет пуст · изменений нет");
+  title.textContent = write.rows ? tr("✓ Запись выполнена") : tr("Пакет пуст · изменений нет");
   report.append(title);
   if (!write.rows) return;
   const total = document.createElement("span");
-  total.textContent = t("Операций по плану · ") + Object.values(write.operations).reduce((a, b) => a + b, 0);
-  total.title =
-    t("План учитывает входные строки и явные списки участников. Число совпадений MATCH, пропуски по IF и каскадные изменения в нём не отражены.");
+  total.textContent = tr("Операций по плану · ") + Object.values(write.operations).reduce((a, b) => a + b, 0);
+  total.title = tr(
+    "План учитывает входные строки и явные списки участников. Число совпадений MATCH, пропуски по IF и каскадные изменения в нём не отражены.",
+  );
   report.append(total);
   for (const [op, label] of Object.entries(operationNames)) {
     const count = write.operations[op];
     if (!count) continue;
     const field = document.createElement("span");
-    field.textContent = t(label) + " · " + count;
+    field.textContent = tr(label) + " · " + count;
     report.append(field);
   }
 }
@@ -189,9 +163,10 @@ async function openWriteGraph() {
     );
     response.objectRows = result.rows?.rows || [];
     showResult();
-    if (!graph.all.size) throw Error("Объекты по возвращённым GraphID не найдены.");
+    if (!graph.all.size) throw Error(tr("Объекты по возвращённым GraphID не найдены."));
   } catch (e) {
-    showError(e, "Запись выполнена. Не удалось открыть граф. ");
+    $("error").textContent = tr("Запись выполнена. Не удалось открыть граф. ") + e.message;
+    $("error").hidden = false;
   } finally {
     busy(false);
   }

@@ -2,12 +2,13 @@ const query = $("query");
 const membersQuery = (id) => `FROM FRAGMENT('${id}') AS f
 MATCH MEMBER m IN FRAGMENT f
 RETURN f, m
-LIMIT 100`;
+ORDER BY m._id LIMIT 100`;
 const overviewQuery = "FROM METAGRAPH AS x\nRETURN x";
 const examples = {
   "Вся структура": overviewQuery,
   "Группы узлов": "FROM NODE AS n\nRETURN n.kind, COUNT(*) AS total\nGROUP BY n.kind ORDER BY total DESC",
-  "Соседи участников": "FROM FRAGMENT('fragment-1:1') AS f\nMATCH MEMBER NODE n IN FRAGMENT f\nOPTIONAL MATCH (n)-->(b)\nRETURN n, COLLECT(DISTINCT b) AS neighbors GROUP BY n LIMIT 50",
+  "Соседи участников":
+    "FROM FRAGMENT('fragment-1:1') AS f\nMATCH MEMBER NODE n IN FRAGMENT f\nOPTIONAL MATCH (n)-->(b)\nRETURN n, COLLECT(DISTINCT b) AS neighbors GROUP BY n LIMIT 50",
   "Свойства в базе": "SHOW PROPERTIES",
   "Объявленные типы": "SHOW TYPES",
   "Профиль запроса": "PROFILE FROM NODE AS n RETURN n._id ORDER BY n._id LIMIT 20",
@@ -64,7 +65,7 @@ RETURN f LIMIT 50`,
   get "Связь внутри фрагмента"() {
     return `FROM FRAGMENT AS f
 WHERE f CONTAINS PATTERN {
-  (a {kind: '${t("Сервис")}'})-[e]->(b {kind: '${t("Хранилище")}'})
+  (a {kind: '${tr("Сервис")}'})-[e]->(b {kind: '${tr("Хранилище")}'})
 }
 RETURN f LIMIT 50`;
   },
@@ -72,7 +73,7 @@ RETURN f LIMIT 50`;
     return `FROM FRAGMENT AS f
 CALL {
   FROM MEMBERS(f) AS m
-  WHERE m.kind = '${t("Сервис")}'
+  WHERE m.kind = '${tr("Сервис")}'
   RETURN COLLECT(m.name) AS services
 }
 RETURN f._id, services LIMIT 50`;
@@ -88,7 +89,7 @@ RETURN n LIMIT 50`,
     return `FROM FRAGMENT AS f
 WHERE ANY(name IN COLLECT {
   FROM MEMBERS(f) AS m RETURN m.name
-} WHERE name = '${t("Банк")}')
+} WHERE name = '${tr("Банк")}')
 RETURN f LIMIT 50`;
   },
   "Медленные связи": `FROM FRAGMENT AS f
@@ -100,7 +101,7 @@ WITH f, COLLECT {
 RETURN f._id, FILTER(t IN times WHERE t > 30) AS slow
 LIMIT 50`,
 };
-const offline = window.savedResults;
+const offline = workspace.offline;
 let graph,
   selected,
   response,
@@ -126,17 +127,22 @@ function scrollEditor() {
   $("lines").scrollTop = $("highlight").scrollTop = query.scrollTop;
   $("highlight").scrollLeft = query.scrollLeft;
 }
-enableQueryCompletion(query, $("completions"), async () => {
+enableQueryCompletion(query, $("completions"), async (field) => {
   if (!activeConnection || pending) return [];
   const target = activeConnection;
-  const identity = authContext;
-  const res = await sendRequest("/query", target, "SHOW TYPES");
-  if (!res.ok) return [];
+  const res = await sendRequest("/query", target, field ? "SHOW PROPERTIES" : "SHOW TYPES");
+  if (!res.ok) {
+    if (res.status === 401 && workspace.authenticated) workspace.unauthorized();
+    return [];
+  }
   const { rows } = await res.json();
-  if (target !== activeConnection || identity !== authContext) return [];
-  return (rows?.rows || []).map((row) => row.values[1].stringValue);
+  if (target !== activeConnection || workspace.ended()) return [];
+  return [...new Set((rows?.rows || []).map((row) => row.values[1].stringValue))];
 });
-query.oninput = highlight;
+query.oninput = () => {
+  highlight();
+  markChanges();
+};
 query.onscroll = scrollEditor;
 query.onkeydown = (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
@@ -149,22 +155,22 @@ function populateExamples() {
   const menu = $("examples");
   menu.replaceChildren(menu.firstElementChild);
   for (const [name, text] of Object.entries(examples)) {
-    if (!offline || Object.hasOwn(offline, text)) $("examples").add(new Option(t(name), name));
+    if (!offline || Object.hasOwn(offline, text)) $("examples").add(new Option(tr(name), name));
   }
   const collectionsGroup = document.createElement("optgroup");
-  collectionsGroup.label = t("Коллекции и подзапросы");
+  collectionsGroup.label = tr("Коллекции и подзапросы");
   for (const [name, text] of Object.entries(collectionExamples)) {
-    if (!offline || Object.hasOwn(offline, text)) collectionsGroup.append(new Option(t(name), name));
+    if (!offline || Object.hasOwn(offline, text)) collectionsGroup.append(new Option(tr(name), name));
   }
   if (collectionsGroup.childElementCount) $("examples").append(collectionsGroup);
   if (!offline) {
     for (const [label, templates] of [
-      [t("Типы заказов · открыть в редакторе"), typeExamples],
-      [t("Запись · открыть в редакторе"), writeExamples],
+      [tr("Типы заказов · открыть в редакторе"), typeExamples],
+      [tr("Запись · открыть в редакторе"), writeExamples],
     ]) {
       const group = document.createElement("optgroup");
       group.label = label;
-      for (const name of Object.keys(templates)) group.append(new Option(t(name), name));
+      for (const name of Object.keys(templates)) group.append(new Option(tr(name), name));
       $("examples").append(group);
     }
   }
@@ -173,15 +179,11 @@ populateExamples();
 $("examples").onchange = (e) => {
   if (!pending) {
     const template = writeExamples[e.target.value] ?? typeExamples[e.target.value];
-    if (template) {
-      clearResults();
-      editor(template.text, template.params);
-      $("error").hidden = true;
-      query.focus();
-    } else {
-      editor(examples[e.target.value] ?? collectionExamples[e.target.value]);
+    const text = template?.text ?? examples[e.target.value] ?? collectionExamples[e.target.value];
+    if (offline) {
+      editor(text);
       run();
-    }
+    } else workspace.open({ text, parameters: template?.params, example: true, name: e.target.value });
   }
   e.target.selectedIndex = 0;
 };
@@ -189,26 +191,51 @@ $("run").onclick = () => run();
 async function fetchRows(text, parameters = "") {
   if (offline) {
     if (!Object.hasOwn(offline, text))
-      throw Error("Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню.");
+      throw Error(
+        tr(
+          "Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню.",
+        ),
+      );
     return offline[text];
   }
-  if (!activeConnection) throw Error("Сначала подключитесь к MetagraphDB.");
+  if (!activeConnection) throw Error(tr("Сначала подключитесь к MetagraphDB."));
   return request("/query", activeConnection, queryBody(text, parameters), !!parameters);
 }
-async function run(fragmentId) {
+async function run(fragmentId, override, ro = false) {
   if (pending || !connected()) return;
-  const text = fragmentId ? membersQuery(fragmentId) : query.value;
+  const text = fragmentId ? membersQuery(fragmentId) : (override ?? selectedText());
+  if (!text.trim() || workspace.ended()) return;
+  if (
+    !fragmentId &&
+    !ro &&
+    restricted &&
+    !workspace.readOnly() &&
+    !confirm(
+      workspace.p.environment +
+        " · " +
+        workspace.identity +
+        " · " +
+        workspace.p.address +
+        tr("\nВыполнить с разрешением записи?\n") +
+        text.slice(0, 400),
+    )
+  )
+    return;
   const parameters = fragmentId ? "" : params.value.trim();
   busy(true);
   $("run").classList.add("busy");
   reportWrite();
   $("error").hidden = true;
+  currentError = null;
   $("error").textContent = "";
   const start = performance.now();
   try {
     const result = await fetchRows(text, parameters);
     const ms = Math.round(performance.now() - start);
-    if (!fragmentId) historyStack = [];
+    if (!fragmentId) {
+      historyStack = [];
+      workspace.record(text, ms);
+    }
     if (fragmentId) editor(text);
     response = {
       result,
@@ -225,7 +252,14 @@ async function run(fragmentId) {
     historyStack.push(response);
     showResult();
   } catch (e) {
-    showError(e, "", response ? " · Ниже показан предыдущий результат." : "");
+    if (workspace.ended()) return;
+    workspace.record(text, tr("ошибка"));
+    showOffset(e.message, text);
+    currentError = () =>
+      ($("error").textContent =
+        gatewayMessage(e.message) + (response ? tr(" · Ниже показан предыдущий результат.") : ""));
+    currentError();
+    $("error").hidden = false;
   } finally {
     busy(false);
     $("run").classList.remove("busy");
@@ -245,15 +279,15 @@ function labelChoices() {
     const keys = new Set();
     for (const x of graph[kind + "s"].values()) for (const k of Object.keys(props(x))) keys.add(k);
     selector.replaceChildren(
-      new Option(t("Авто"), "auto"),
+      new Option(tr("Авто"), "auto"),
       new Option("GraphID", "id"),
-      new Option(t("Без подписи"), "none"),
+      new Option(tr("Без подписи"), "none"),
     );
     for (const k of [...keys].sort()) selector.add(new Option(k, "prop:" + k));
     if (labelKeys[kind].startsWith("prop:") && !keys.has(labelKeys[kind].slice(5)))
-      selector.add(new Option(labelKeys[kind].slice(5) + t(" (нет в ответе)"), labelKeys[kind]));
+      selector.add(new Option(labelKeys[kind].slice(5) + tr(" (нет в ответе)"), labelKeys[kind]));
     selector.value = labelKeys[kind];
-    selector.disabled = !graph[kind + "s"].size;
+    selector.parentElement.hidden = !graph[kind + "s"].size;
     selector.onchange = () => {
       labelKeys[kind] = selector.value;
       select(selected);
@@ -273,8 +307,38 @@ svg.onkeydown = (e) => {
     toggleOwner(id);
   }
 };
+function applyLayout() {
+  const mode = $("layoutMode").value;
+  positions = overviewLayout(
+    graph,
+    mode === "hierarchy" || matchMedia("(max-width:740px)").matches,
+    response.closed,
+    mode,
+    response.scope,
+    $("fragmentShape").value,
+  );
+  for (const [id, point] of response.pins || []) {
+    const b = positions.get(id);
+    if (b) moveBox(b, point.x - b.x, point.y - b.y);
+  }
+  prepareViewport();
+  const owners = graph.scene.owners.size;
+  $("fragmentShape").parentElement.hidden = !owners || mode === "flat";
+  $("fold").hidden = !owners || response.closed.size === owners;
+  const shared = sharedObjects().length;
+  $("overlaps").hidden = !shared;
+  $("overlaps").textContent = tr("Пересечения · ") + shared;
+  $("legend").hidden = !owners;
+  $("legend").innerHTML =
+    ([...(graph.scene?.boxes?.values() || [])].some((b) => b.contours?.length > 1)
+      ? '<span class="shared">∩</span>' + tr("Пересечение") + " "
+      : "") +
+    (graph.fragments.size || [...graph.all.values()].some((x) => x.fragmentId)
+      ? '<span class="own">±</span>' + tr("Состав")
+      : tr("<i></i>Узел<b>→</b>Ребро"));
+}
 function repaint(id) {
-  positions = overviewLayout(graph, matchMedia("(max-width:740px)").matches, response.closed);
+  applyLayout();
   $("unfold").hidden = !response.closed.size;
   select(id);
   fit();
@@ -289,7 +353,7 @@ function toggleOwner(id) {
   else response.closed.add(id);
   repaint(id);
 }
-async function openFragment(id, load = false) {
+async function openFragment(id, load = false, more = false) {
   if (pending || !connected() || !/^fragment-\d+:\d+$/.test(id)) return;
   const owner = [...graph.nodes.values(), ...graph.edges.values()].find((x) => x.fragmentId === id);
   if (!owner && !graph.fragments.has(id)) return inspectFragment(id);
@@ -298,18 +362,22 @@ async function openFragment(id, load = false) {
   busy(true);
   $("error").hidden = true;
   try {
-    const result = await fetchRows(membersQuery(id));
+    const previous = more ? source.loaded.get(id).slice(1) : [];
+    const result = await fetchRows(membersQuery(id) + (previous.length ? " OFFSET " + previous.length : ""));
     if (source !== response) return;
     const rows = result.rows?.rows || [];
     source.loaded.set(id, [
       { values: [{ fragment: { id, ownerId: owner?.id || graph.fragments.get(id)?.ownerId } }] },
+      ...previous,
       ...rows,
     ]);
+    (source.more ??= new Map()).set(id, rows.length === 100);
     source.focus = owner?.id || id;
     source.closed.delete(source.focus);
     showResult();
   } catch (e) {
-    showError(e);
+    $("error").textContent = e.message;
+    $("error").hidden = false;
   } finally {
     busy(false);
   }
@@ -320,14 +388,22 @@ function inspectFragment(id) {
   if (i !== -1) back(i);
   else run(id);
 }
-function showResult() {
+function showResult(keepTable = false) {
+  menus.close();
   $("empty").hidden = true;
+  if (!response.mode) response.mode = "containers";
+  $("layoutMode").value = response.mode;
+  $("jsonView").disabled = false;
+  $("export").disabled = false;
+  if (!keepTable) $("filterRows").value = "";
+  markChanges();
   $("table").disabled = false;
   const rows = response.result.rows?.rows || [];
   reportWrite(response.result.write);
-  const sceneRows = response.objectRows || rows;
-  graph = response.overview ? completeModel(sceneRows) : model(sceneRows);
-  if (!response.overview) {
+  const sceneRows = response.subset || response.objectRows || rows;
+  const full = response.overview && !response.subset;
+  graph = full ? completeModel(sceneRows) : model(sceneRows, response.subset ? Infinity : 350);
+  if (!full) {
     if (response.loaded.size) {
       // Additional reads extend the scene only. The result table stays unchanged.
       const prefix = sceneRows.slice(0, graph.truncatedAt ?? sceneRows.length);
@@ -342,65 +418,83 @@ function showResult() {
   const large = graph.truncatedAt !== undefined;
   if (large) {
     $("summary").textContent = graph.truncatedAt
-      ? t("Граф по первым ") + graph.truncatedAt + t(" строкам · все строки в таблице")
-      : t("Слишком много объектов в первой строке для графа");
+      ? tr("Граф по первым ") + graph.truncatedAt + tr(" из ") + sceneRows.length + tr(" строк")
+      : tr("Слишком много объектов в первой строке для графа");
   }
   $("timing").textContent =
-    (offline ? t("Снимок · ") : "") + t("Строк: ") + rows.length + (offline ? "" : "  ·  " + response.ms + t(" мс"));
+    (offline ? tr("Снимок · ") : "") +
+    tr("Строк: ") +
+    rows.length +
+    (offline ? "" : "  ·  " + response.ms + tr(" мс"));
   $("graph").disabled = !graph.all.size && !response.ids.length;
-  $("graph").title = large ? t("Для просмотра графа сократите результат до 350 объектов с помощью LIMIT") : "";
+  $("graph").title = large
+    ? tr("Для просмотра графа сократите результат до 350 объектов с помощью LIMIT")
+    : "";
   if (!large)
     $("summary").textContent = graph.all.size
-      ? `${t("Узлы")} ${graph.nodes.size}   ·   ${t("Рёбра")} ${graph.edges.size}   ·   ${t("Фрагменты")} ${graph.fragments.size}`
+      ? `${tr("Узлы")} ${graph.nodes.size}   ·   ${tr("Рёбра")} ${graph.edges.size}   ·   ${tr("Фрагменты")} ${graph.fragments.size}`
       : "";
   if (response.result.write) {
-    if (!response.objectRows && response.ids.length) $("summary").textContent = t("Граф по GraphID из RETURN");
+    if (!response.objectRows && response.ids.length)
+      $("summary").textContent = tr("Граф по GraphID из RETURN");
     if (response.objectRows && !large && response.ids.length > 350)
-      $("summary").textContent += t(" · первые 350 GraphID");
+      $("summary").textContent += tr(" · первые 350 GraphID");
     $("timing").textContent = response.result.write.serverPlan
-      ? response.ms + t(" мс")
-      : t("Входных строк: ") + response.result.write.rows + " · " + response.ms + t(" мс");
+      ? response.ms + tr(" мс")
+      : tr("Входных строк: ") + response.result.write.rows + " · " + response.ms + tr(" мс");
   }
+  if (response.subset)
+    $("summary").textContent = tr("Выбрано ") + sceneRows.length + tr(" из ") + rows.length + tr(" строк");
+  $("allRows").hidden = !response.subset;
   if (rows.length === 100 && response.text.endsWith("LIMIT 100"))
-    $("summary").textContent += t(" · Достигнут LIMIT 100");
-  $("legend").innerHTML =
-    ([...graph.nodes.values()].some((x) => x.groups.size > 1)
-      ? '<span class="shared"></span>' + t("Общий узел") + " "
-      : "") +
-    (graph.fragments.size || [...graph.all.values()].some((x) => x.fragmentId)
-      ? '<span class="own">±</span>' + t("Состав")
-      : t("<i></i>Узел<b>→</b>Ребро"));
+    $("summary").textContent += tr(" · Достигнут LIMIT 100");
+  applyLayout();
   if (response.loaded.size)
     $("summary").textContent +=
-      t(" · с раскрытиями") +
-      ([...response.loaded.values()].some((rows) => rows.length === 101) ? " · LIMIT 100" : "");
+      tr(" · с раскрытиями") +
+      ([...response.loaded.values()].some((rows) => rows.length >= 101) ? " · LIMIT 100" : "");
   $("trail").innerHTML =
     historyStack.length < 2
       ? ""
       : historyStack
           .map(
             (s, i) =>
-              `<button data-back="${i}" ${i === historyStack.length - 1 ? "disabled" : ""}>${esc(s.overview ? t("Вся структура") : s.fragmentId || t("Исходный запрос"))}</button>`,
+              `<button data-back="${i}" ${i === historyStack.length - 1 ? "disabled" : ""}>${esc(s.overview ? tr("Вся структура") : s.fragmentId || tr("Исходный запрос"))}</button>`,
           )
           .join("›");
   $("trail").scrollLeft = $("trail").scrollWidth;
-  $("grid").replaceChildren();
-  $("grid").scrollTop = $("grid").scrollLeft = 0;
+  if (!keepTable) {
+    $("grid").replaceChildren();
+    $("grid").scrollTop = $("grid").scrollLeft = 0;
+    $("plotRows").hidden = $("clearRows").hidden = true;
+  }
+  $("jsonResult").replaceChildren();
   if (graph.all.size) {
-    positions = overviewLayout(graph, matchMedia("(max-width:740px)").matches, response.closed);
-    select(response.focus);
     tab(true);
+    select(response.focus);
     fit();
   } else tab(false);
 }
 $("trail").onclick = (e) => {
   if (e.target.dataset.back) back(Number(e.target.dataset.back));
 };
+function resultOptions(isGraph) {
+  $("summary").hidden = !isGraph;
+  for (const option of $("export").options) {
+    if (["SVG", "PNG"].includes(option.value)) option.hidden = !isGraph;
+    if (option.value === "GraphML") option.hidden = !graph.all.size;
+    if (option.value === "CSV") option.hidden = !response?.result.rows?.columns?.length;
+  }
+}
 function tab(isGraph) {
+  resultOptions(isGraph);
   $("stage").hidden = !isGraph;
   $("labels").hidden = !isGraph;
   $("unfold").hidden = !isGraph || !response?.closed.size;
   $("grid").hidden = isGraph;
+  $("tableTools").hidden = isGraph || !response?.result.rows?.columns?.length;
+  $("jsonResult").hidden = true;
+  $("jsonView").classList.remove("active");
   $("graph").classList.toggle("active", isGraph);
   $("table").classList.toggle("active", !isGraph);
   if (response && !isGraph && !$("grid").firstChild) renderTable();
@@ -417,23 +511,20 @@ function fields(data) {
     "</dl>"
   );
 }
-function reveal(id) {
-  if (response.closed.size && revealParents(graph, response.closed, id)) return repaint(id);
-  select(id);
-}
 function select(id) {
   selected = id;
   response.focus = id;
   const x = graph.all.get(id),
     panel = $("details");
   panel.hidden = !x;
+  highlightIntersection(x);
+  renderCrumbs(x);
   draw();
   if (!x) return;
   const chip = (id) => {
     const f = graph.fragments.get(id);
     const owner = graph.all.get(f.ownerId);
-    const ink = zoneColor(id);
-    return `<button data-select="${esc(id)}" class="jump chip" style="color:${ink};background:${ink}0c"><span style="background:${ink}">${f.index + 1}</span>${owner ? short(title(owner), 16) : esc(id)} <small>${owner ? esc(id) : ""}</small></button>`;
+    return `<button data-select="${esc(id)}" class="jump chip" style="--zone:var(--zone-${f.ink})"><span>${f.index + 1}</span>${owner ? short(title(owner), 16) : esc(id)} <small>${owner ? esc(id) : ""}</small></button>`;
   };
   const jump = (id) =>
     graph.fragments.has(id)
@@ -443,56 +534,64 @@ function select(id) {
         : `<p><code>${esc(id)}</code></p>`;
   const open = (id) =>
     `<button data-open="${esc(id)}" class="jump open">${glyph("fragment")} ${esc(id)} <span>↗</span></button>`;
-  let html = `<div class="aside-title">${t(kinds[x.kind])}${x.stub ? " · ссылка" : ""}<button aria-label="${t("Закрыть")}" id="close">×</button></div>
+  let html = `<div class="aside-title">${tr(kinds[x.kind])}${x.stub ? tr(" · ссылка") : ""}<button aria-label="${tr("Закрыть")}" id="close">×</button></div>
     <div class="identity"><div class="symbol" style="background:${color(x)}">${glyph(typeOf(x), 23)}</div>
     <div><h2>${esc(title(x))}</h2>${title(x) !== x.id ? "<code>" + esc(x.id) + "</code>" : ""}</div></div>`;
   const box = graph.scene?.boxes.get(id);
   if (box?.fragment && x.kind !== "fragment") {
-    html += `<button class="jump open" data-toggle="${esc(id)}">${box.expanded ? t("Свернуть") : t("Раскрыть")} ${x.kind === "edge" ? t("метаребро") : t("метавершину")} <span>${box.expanded ? "−" : "+"}</span></button>`;
+    html += `<button class="jump open" data-toggle="${esc(id)}">${box.expanded ? tr("Свернуть") : tr("Раскрыть")} ${x.kind === "edge" ? tr("метаребро") : tr("метавершину")} <span>${box.expanded ? "−" : "+"}</span></button>`;
   }
   if (x.kind === "edge") {
     html +=
-      '<h3>' + t("Концы ребра") + '</h3><div class="direction">' + jump(x.fromId) + " → " + jump(x.toId) + "</div>";
-    if (x.exits?.length) html += t("<h3>Выходит из</h3>") + x.exits.map(chip).join("");
-    if (x.enters?.length) html += t("<h3>Входит в</h3>") + x.enters.map(chip).join("");
+      "<h3>" +
+      tr("Концы ребра") +
+      '</h3><div class="direction">' +
+      jump(x.fromId) +
+      " → " +
+      jump(x.toId) +
+      "</div>";
+    if (x.exits?.length) html += tr("<h3>Выходит из</h3>") + x.exits.map(chip).join("");
+    if (x.enters?.length) html += tr("<h3>Входит в</h3>") + x.enters.map(chip).join("");
   }
   if (x.kind === "fragment") {
-    if (x.ownerId) html += t("<h3>Владелец</h3>") + jump(x.ownerId);
-    if (x.depths.size) html += fields({ [t("Глубина")]: [...x.depths].join(", ") });
-    if (x.parents.size) html += t("<h3>Родительские фрагменты</h3>") + [...x.parents].map(jump).join("");
+    if (x.ownerId) html += tr("<h3>Владелец</h3>") + jump(x.ownerId);
+    if (x.depths.size) html += fields({ [tr("Глубина")]: [...x.depths].join(", ") });
+    if (x.parents.size) html += tr("<h3>Родительские фрагменты</h3>") + [...x.parents].map(jump).join("");
     const children = [...graph.fragments.values()].filter((f) => f.parents.has(id));
-    if (children.length) html += t("<h3>Вложенные фрагменты</h3>") + children.map((f) => jump(f.id)).join("");
+    if (children.length)
+      html += tr("<h3>Вложенные фрагменты</h3>") + children.map((f) => jump(f.id)).join("");
     if (x.crossings?.length)
-      html += t("<h3>Внешние связи · ") + x.crossings.length + "</h3>" + x.crossings.map(jump).join("");
+      html += tr("<h3>Внешние связи · ") + x.crossings.length + "</h3>" + x.crossings.map(jump).join("");
     if (x.members.size)
-      html += t("<h3>Участники в ответе · ") + x.members.size + "</h3>" + [...x.members].map(jump).join("");
+      html += tr("<h3>Участники в ответе · ") + x.members.size + "</h3>" + [...x.members].map(jump).join("");
     if (!graph.complete && !response.loaded.has(id) && response.text !== membersQuery(id))
-      html += `<button class="jump open" data-load="${esc(id)}">${t("Загрузить состав здесь")}</button>`;
+      html += `<button class="jump open" data-load="${esc(id)}">${tr("Загрузить состав здесь")}</button>`;
     if (response.text !== membersQuery(id))
-      html += `<button class="jump" data-inspect="${esc(id)}">${t("Только состав")} ↗</button>`;
+      html += `<button class="jump" data-inspect="${esc(id)}">${tr("Только состав")} ↗</button>`;
   } else {
     html +=
-      t("<h3>Свойства</h3>") +
+      tr("<h3>Свойства</h3>") +
       (Object.keys(props(x)).length
         ? fields(props(x))
-        : "<p>" + (x.stub ? t("В ответе есть только ссылка.") : t("Нет свойств")) + "</p>");
+        : "<p>" + (x.stub ? tr("В ответе есть только ссылка.") : tr("Нет свойств")) + "</p>");
     if (x.fragmentId)
       html +=
-        t("<h3>Собственный фрагмент</h3>") +
+        tr("<h3>Собственный фрагмент</h3>") +
         (graph.fragments.has(x.fragmentId) ? chip(x.fragmentId) : open(x.fragmentId));
     if (x.groups.size) {
-      html += x.kind === "edge" ? t("<h3>Само ребро входит в</h3>") : t("<h3>Входит в состав</h3>");
+      html += x.kind === "edge" ? tr("<h3>Само ребро входит в</h3>") : tr("<h3>Входит в состав</h3>");
       html += [...x.groups].map(chip).join("");
     } else if (x.kind === "edge" && graph.complete) {
-      html += t("<p>Само ребро не входит в состав фрагментов.</p>");
+      html += tr("<p>Само ребро не входит в состав фрагментов.</p>");
     }
     if (x.kind === "node") {
       const adjacent = [...graph.edges.values()].filter((e) => e.fromId === id || e.toId === id);
       if (adjacent.length)
-        html += t("<h3>Рёбра · ") + adjacent.length + "</h3>" + adjacent.map((e) => jump(e.id)).join("");
+        html += tr("<h3>Рёбра · ") + adjacent.length + "</h3>" + adjacent.map((e) => jump(e.id)).join("");
     }
   }
   panel.innerHTML = html;
+  inspectActions(x, panel);
   panel.scrollTop = 0;
 }
 $("details").onclick = (e) => {
@@ -502,45 +601,159 @@ $("details").onclick = (e) => {
   else if (button.dataset.load) openFragment(button.dataset.load, true);
   else if (button.dataset.inspect) inspectFragment(button.dataset.inspect);
   else if (button.dataset.toggle) toggleOwner(button.dataset.toggle);
-  else reveal(button.dataset.select);
+  else if (button.dataset.select) focusOn(button.dataset.select);
+  else select(null);
 };
 
 function cell(v) {
   if (v.list) {
     const items = v.list.values || [];
-    return `<details><summary>${t("Список")} · ${items.length}</summary>${items.map(cell).join(", ")}</details>`;
+    return `<details><summary>${tr("Список")} · ${items.length}</summary>${items.map(cell).join(", ")}</details>`;
   }
   const obj = v.node || v.edge || v.fragment || v.path || v.properties;
+  if (v.graphIdText && /^((node|edge|fragment)-\d+:\d+)$/.test(v.graphIdText))
+    return '<button data-jump="' + esc(v.graphIdText) + '">' + esc(v.graphIdText) + "</button>";
   if (!obj) return esc(scalar(v) ?? "NULL");
-  const label = obj.id || (v.path ? t("Путь · ") + (obj.edgeIds?.length || 0) : t("Свойства"));
+  const label = obj.id || (v.path ? tr("Путь · ") + (obj.edgeIds?.length || 0) : tr("Свойства"));
   const data = v.properties ? props(v) : obj.properties ? { ...obj, properties: props(obj) } : obj;
   return `<details><summary>${esc(label)}</summary>${esc(JSON.stringify(data, null, 2))}</details>`;
 }
+function switchRows(subset) {
+  if (pending) return;
+  // Selection changes the graph only, preserving the table, exports and original layout.
+  if (subset && !response.subset) {
+    const { closed, pins, hiddenIds, loaded, more, scope, scopePath, focus, mode } = response;
+    response.originalView = { closed, pins, hiddenIds, loaded, more, scope, scopePath, focus, mode };
+  }
+  if (subset)
+    Object.assign(response, {
+      closed: new Set(),
+      pins: new Map(),
+      hiddenIds: new Set(),
+      loaded: new Map(),
+      more: new Map(),
+      scope: null,
+      scopePath: null,
+      focus: null,
+    });
+  else Object.assign(response, response.originalView);
+  response.subset = subset;
+  showResult(true);
+}
+$("allRows").onclick = () => switchRows(null);
+$("plotRows").onclick = () => switchRows([...response.marked]);
+$("clearRows").onclick = () => {
+  response.marked.clear();
+  if (response.subset) {
+    switchRows(null);
+    tab(false);
+  }
+  refreshMarks();
+};
+function refreshMarks() {
+  const count = response.marked.size;
+  $("plotRows").textContent = tr("Граф по выбранным · ") + count;
+  $("plotRows").hidden = $("plotRows").disabled = count === 0;
+  $("copyRows").textContent = count ? tr("Копировать выбранные · ") + count : tr("Копировать TSV");
+  $("clearRows").hidden = !count;
+  const checks = [...$("grid").querySelectorAll("tbody input[type=checkbox]")];
+  for (const input of checks) input.checked = response.marked.has(input.rowData);
+  const page = $("grid").querySelector("th input");
+  if (page) {
+    page.checked = !!checks.length && checks.every((c) => c.checked);
+    page.indeterminate = !page.checked && checks.some((c) => c.checked);
+    page.disabled = !checks.length;
+  }
+}
 function renderTable() {
   const grid = $("grid"),
-    { rows, explanation } = response.result;
+    { rows = {}, explanation } = response.result;
+  const filtered = filteredRows();
+  const selectable = (response.selectable ??= (rows.rows || []).some((r) => rowHasGraph(r)));
+  $("plotRows").hidden = !selectable;
+  $("copyRows").textContent = tr("Копировать TSV");
+  response.marked ??= new Set();
+  grid.onclick = (e) => {
+    const id = e.target.dataset.jump;
+    if (!id) return;
+    if (graph.all.has(id)) {
+      tab(true);
+      focusOn(id);
+    } else if (!offline)
+      workspace.open({
+        text: "FROM " + id.split("-")[0].toUpperCase() + "('" + id + "') AS x RETURN x",
+        readOnly: true,
+        run: true,
+      });
+  };
   if (response.result.write && !rows.columns?.length) {
-    grid.innerHTML = t("<p>Запись выполнена без RETURN. Для просмотра данных выполните запрос чтения.</p>");
+    grid.innerHTML = tr("<p>Запись выполнена без RETURN. Для просмотра данных выполните запрос чтения.</p>");
     return;
   }
   if (explanation) {
-    grid.innerHTML = "<pre>" + esc(explanation.logical + "\n\n" + explanation.physical) + "</pre>";
+    grid.replaceChildren();
+    for (const [name, plan] of [
+      [tr("Логический план"), explanation.logical],
+      [tr("Физический план"), explanation.physical],
+    ]) {
+      const block = document.createElement("details");
+      block.open = true;
+      block.className = "plan";
+      block.innerHTML =
+        "<summary>" +
+        name +
+        "</summary><ol>" +
+        (plan || "")
+          .split(" <- ")
+          .map((op) => "<li>" + esc(op) + "</li>")
+          .join("") +
+        "</ol>";
+      grid.append(block);
+    }
     return;
   }
   grid.innerHTML =
     "<table><thead><tr><th>#</th>" +
     (rows.columns || []).map((c) => "<th>" + esc(c) + "</th>").join("") +
     "</tr></thead><tbody></tbody></table>";
-  if (!rows.rows?.length) {
-    grid.insertAdjacentHTML("beforeend", t("<p>Нет строк</p>"));
+  setupColumns(grid);
+  if (selectable) {
+    const page = document.createElement("input");
+    page.type = "checkbox";
+    page.setAttribute("aria-label", tr("Выбрать графовые строки страницы"));
+    grid.querySelector("th").prepend(page);
+    page.onchange = () => {
+      for (const input of grid.querySelectorAll("tbody input[type=checkbox]"))
+        if (page.checked) response.marked.add(input.rowData);
+        else response.marked.delete(input.rowData);
+      refreshMarks();
+    };
+    refreshMarks();
+  }
+  if (!filtered.length) {
+    grid.insertAdjacentHTML("beforeend", tr("<p>Нет строк</p>"));
     return;
   }
   let offset = 0;
+  // Keep a bounded number of rows in the DOM even for a complete scan.
+  const previous = document.createElement("button");
   const more = document.createElement("button");
-  more.textContent = t("Показать ещё");
-  grid.append(more);
+  const page = document.createElement("div");
+  page.className = "pages";
+  previous.textContent = tr("Предыдущие 100");
+  previous.onclick = () => {
+    offset = Math.max(0, Math.floor((offset - 1) / 100) * 100 - 100);
+    more.click();
+  };
+  more.textContent = tr("Следующие 100");
+  const range = document.createElement("span");
+  page.append(previous, range, more);
+  grid.append(page);
   more.onclick = () => {
-    const batch = rows.rows.slice(offset, offset + 100);
+    previous.hidden = offset === 0;
+    grid.querySelector("tbody").replaceChildren();
+    grid.scrollTop = 0;
+    const batch = filtered.slice(offset, offset + 100);
     grid
       .querySelector("tbody")
       .insertAdjacentHTML(
@@ -556,7 +769,47 @@ function renderTable() {
           )
           .join(""),
       );
-    more.hidden = offset === rows.rows.length;
+    range.textContent = offset - batch.length + 1 + "–" + offset + tr(" из ") + filtered.length;
+    const body = grid.querySelector("tbody");
+    batch.forEach((row, i) =>
+      menus.bind(
+        null,
+        (e) => {
+          const cell = e.target.closest("td");
+          const index = cell?.cellIndex - 1;
+          return [
+            index >= 0 && [
+              tr("Копировать значение"),
+              () => navigator.clipboard.writeText(printable(row.values[index])),
+            ],
+            [
+              tr("Копировать строку с заголовками"),
+              () => navigator.clipboard.writeText(delimited("\t", [row])),
+            ],
+            rowHasGraph(row) && [tr("Показать строку на графе"), () => switchRows([row]), pending],
+          ];
+        },
+        body.rows[i],
+      ),
+    );
+    if (selectable) {
+      batch.forEach((row, i) => {
+        if (!rowHasGraph(row)) return;
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.rowData = row;
+        input.setAttribute("aria-label", tr("Выбрать строку ") + (offset - batch.length + i + 1));
+        input.onchange = () => {
+          if (input.checked) response.marked.add(row);
+          else response.marked.delete(row);
+          refreshMarks();
+        };
+        body.rows[i].cells[0].prepend(input);
+      });
+      refreshMarks();
+    }
+    more.hidden = offset === filtered.length;
+    page.hidden = more.hidden && previous.hidden;
   };
   more.click();
 }
@@ -564,80 +817,88 @@ function renderTable() {
 // Connection state belongs to this tab. Never mix result rows or fragment
 // reads from different databases, even when both use the same GraphIDs.
 let activeConnection = "";
-const connection = $("connection");
 const connected = () => !!(offline || activeConnection);
 function busy(value) {
   pending = value;
-  $("language").disabled = pending;
-  connection.disabled = $("connect").disabled = $("loginButton").disabled = pending;
-  readOnly.disabled = pending || forceReadOnly;
+  $("connect").disabled = pending || workspace.ended();
+  $("stop").hidden = !pending;
+  $("run").hidden = pending;
+  $("connect").hidden = pending || connected() || workspace.ended();
+  $("loginButton").hidden = pending || connected() || offline;
+  workspace.status($("mode").dataset.state, null, pending);
   $("run").disabled = $("examples").disabled = pending || !connected();
 }
-let currentError;
-function showError(error, prefix = "", suffix = "") {
-  const message = error.message;
-  currentError = () => {
-    $("error").textContent = t(prefix) + gatewayMessage(message) + t(suffix);
-  };
-  currentError();
-  $("error").hidden = false;
-}
-
-let currentStatus;
-function statusMessage(state, text, heading, hint, target = "") {
-  currentStatus = () => {
-    $("mode").textContent = t(text);
-    $("emptyTitle").textContent = t(heading) + target;
-    $("emptyHint").textContent = gatewayMessage(hint);
-  };
-  currentStatus();
+let currentStatus, currentError;
+function statusMessage(state, text, heading, hint) {
+  currentStatus = () => statusMessage(state, text, heading, hint);
   $("mode").dataset.state = state;
   $("mode").title = "";
+  $("mode").textContent = tr(text);
+  $("emptyTitle").textContent = tr(heading);
+  $("emptyHint").textContent = gatewayMessage(hint);
 }
 function clearResults() {
-  currentError = undefined;
   response = graph = selected = positions = bounds = drag = undefined;
   historyStack = [];
+  hits = [];
+  overview.hidden = true;
   reportWrite();
-  for (const id of ["grid", "stage", "error", "unfold", "labels", "details"])
+  for (const id of [
+    "grid",
+    "jsonResult",
+    "tableTools",
+    "executed",
+    "stage",
+    "error",
+    "unfold",
+    "labels",
+    "details",
+  ])
     $(id).hidden = true;
-  for (const id of ["summary", "timing", "trail", "grid", "details", "canvas"]) $(id).replaceChildren();
-  for (const id of ["table", "graph"]) {
+  for (const id of ["jsonResult", "summary", "timing", "trail", "grid", "details", "canvas"])
+    $(id).replaceChildren();
+  for (const id of ["table", "graph", "jsonView", "export"]) {
     $(id).disabled = true;
     $(id).classList.remove("active");
   }
   $("empty").hidden = false;
 }
-// Completion shares the connection headers but must not replace the visible
-// query result or update the connection status on a late response.
-let authContext;
-function sendRequest(path, target, text, json = false) {
+
+let controller;
+function sendRequest(path, target, text, json = false, signal) {
+  if (workspace.ended() || target !== workspace.p.address) throw Error("Сессия завершена");
   return fetch(path, {
     method: "POST",
     headers: {
-      ...(authContext?.target === target && authContext ? authContext.headers : {}),
-      "X-MDB-Browser": "1",
-      "X-MDB-Connection": target,
-      "X-MDB-Read-Only": String(readOnly.checked),
+      ...workspace.headers(),
       "Content-Type": json ? "application/json" : "text/plain;charset=UTF-8",
     },
     body: text,
+    signal,
   });
 }
 async function request(path, target, text, json = false) {
+  controller = new AbortController();
+  const { signal } = controller;
   let res;
   try {
-    res = await sendRequest(path, target, text, json);
+    res = await sendRequest(path, target, text, json, signal);
   } catch {
+    if (signal.aborted)
+      throw Error("Ожидание остановлено. Если выполнялась запись, проверьте данные перед повтором.");
     activeConnection = "";
     statusMessage("failed", "Нет связи", "Workspace недоступен", "Проверьте запуск сервиса.");
     throw Error("Нет связи с Workspace. Если выполнялась запись, проверьте данные перед повтором.");
   }
   if (!res.ok) {
     const message = (await res.text()).trim();
-    if (path === "/query" && res.status === 502) {
+    if (res.status === 401) {
+      if (workspace.authenticated) workspace.unauthorized();
       activeConnection = "";
-      statusMessage("failed", "Нет связи", "Сервер недоступен", "Проверьте адрес и повторите подключение.");
+      statusMessage("failed", "Требуется вход", "Требуется вход", message);
+    } else if (res.status === 502) {
+      activeConnection = "";
+      statusMessage("failed", "Нет связи", "Проверьте соединение", message);
     }
     throw Error(message);
   }
@@ -645,156 +906,134 @@ async function request(path, target, text, json = false) {
   try {
     result = await res.json();
   } catch {
-    throw Error("Не удалось получить ответ сервера. Если выполнялась запись, проверьте данные перед повтором.");
+    throw Error("Ответ прерван. Если выполнялась запись, проверьте данные перед повтором.");
   }
+  if (signal.aborted || workspace.ended()) throw Error("Запрос остановлен.");
   const write = res.headers.get("X-MDB-Write");
   if (write) result.write = JSON.parse(write);
+  if (path === "/connect") {
+    for (const key of ["role", "ready", "position", "epoch"]) {
+      const value = res.headers.get("X-MDB-" + key);
+      if (value !== null) result[key] = value;
+    }
+  }
   return result;
 }
 async function connect() {
-  if (pending) return;
-  const target = connection.value.trim();
+  if (pending || workspace.ended()) return;
+  if (workspace.p.user && !workspace.authenticated) return workspace.login();
   activeConnection = "";
-  clearResults();
   busy(true);
   statusMessage("waiting", "Проверка…", "Подключение к MetagraphDB", "Запрашиваем версию сервера");
   try {
-    if (!target || /[^!-~]/.test(target))
-      throw Error("Укажите адрес в формате host:port или grpc://host:port.");
-    const info = await request("/connect", target);
-    activeConnection = target;
-    connection.value = target;
+    const info = await request("/connect", workspace.p.address);
+    activeConnection = workspace.p.address;
+    $("error").hidden = true;
     statusMessage(
       "ok",
       "MDB " + info.queryLanguageVersion,
-      "Подключено к ",
-      "Выполните запрос или выберите пример в меню.",
-      target,
+      "Выполните запрос",
+      "Ctrl + Enter запускает выделенный фрагмент или весь текст.",
     );
-    $("mode").title = "MetagraphDB API v" + info.apiVersion;
-    $("connect").textContent = t("Переподключить");
+    $("mode").title = JSON.stringify(info, null, 2);
+    $("connect").textContent = tr("Переподключить");
+    workspace.status("ok", info, false);
   } catch (error) {
-    statusMessage("failed", "Нет связи", "Не удалось подключиться", error.message);
-    $("connect").textContent = t("Повторить");
+    if (workspace.ended()) return;
+    if ($("mode").textContent !== tr("Требуется вход"))
+      statusMessage("failed", "Нет связи", "Не удалось подключиться", error.message);
+    if (response) {
+      currentError = () =>
+        ($("error").textContent =
+          gatewayMessage(error.message) + tr(" · Ниже показан предыдущий результат."));
+      currentError();
+      $("error").hidden = false;
+    }
+    $("connect").textContent = tr("Повторить");
   } finally {
     busy(false);
   }
 }
-function editConnection() {
-  loadAccess();
+function disconnect(expired) {
+  menus.close();
+  controller?.abort();
   activeConnection = "";
   clearResults();
-  $("connect").textContent = t("Подключиться");
+  editor("");
+  $("loginButton").textContent = tr("Вход");
+  currentError = null;
+  $("error").textContent = "";
+  $("filterRows").value = "";
+  $("loginButton").onclick = workspace.login;
   statusMessage(
-    "idle",
-    "Адрес изменён",
-    "Подключитесь к MetagraphDB",
-    "Введите адрес сервера и нажмите «Подключиться».",
+    "failed",
+    "Отключено",
+    expired ? "Требуется повторный вход" : "Сессия завершена",
+    "Откройте новое подключение.",
   );
   busy(false);
 }
-function clearIdentity() {
-  authContext = undefined;
-  $("loginForm").reset();
-  $("loginButton").textContent = t("Вход");
-  editConnection();
-}
-connection.oninput = clearIdentity;
-$("loginTLS").onchange = () => { $("tlsWarning").hidden = $("loginTLS").checked; };
-$("loginButton").onclick = () => {
-  $("loginTLS").checked = authContext?.headers["X-MDB-TLS"] !== "false";
-  $("loginTLS").onchange();
-  $("loginHost").textContent = connection.value.trim();
-  $("signOut").hidden = !authContext;
-  $("loginDialog").showModal();
-};
-$("signOut").onclick = () => { clearIdentity(); $("loginDialog").close(); };
-$("cancelLogin").onclick = () => $("loginDialog").close();
-$("loginDialog").onclose = () => { $("loginSecret").value = ""; };
-$("loginForm").onsubmit = async (event) => {
-  event.preventDefault();
-  if (!window.isSecureContext) {
-    $("loginHost").textContent = t("Откройте Workspace по HTTPS или на localhost");
-    return;
-  }
-  const target = connection.value.trim();
-  const user = $("loginName").value;
-  const domain = $("domain").value;
-  const bytes = new TextEncoder().encode(user + ":" + $("loginSecret").value);
-  const headers = {"X-MDB-Authorization": "Basic " + btoa(Array.from(bytes, x => String.fromCharCode(x)).join(""))};
-  headers["X-MDB-TLS"] = String($("loginTLS").checked);
-  if (domain) headers["X-MDB-Domain"] = domain;
-  authContext = { target, headers };
-  $("loginDialog").close();
-  $("loginSecret").value = "";
-  $("loginButton").textContent = domain || user;
-  await connect();
-  if (!activeConnection) {
-    authContext = undefined;
-    $("loginButton").textContent = t("Вход");
-  }
-};
-$("connectionForm").onsubmit = (e) => {
-  e.preventDefault();
-  connect();
-};
-// Repaint the current snapshot. Never reconnect, rerun a statement or touch the editor.
-$("language").onchange = (event) => {
-  language = event.target.value;
-  try { localStorage.setItem("mdb.language", language); } catch {}
-  const url = new URL(location.href);
-  url.searchParams.set("lang", language);
-  try { history.replaceState(null, "", url); } catch {}
+function setLanguage(next) {
+  language = next;
   localizePage();
   populateExamples();
   updateParamsButton();
-  accessHint();
   currentStatus?.();
   if (!$("error").hidden) currentError?.();
-  if (offline) $("mode").textContent = t("Демо · снимок");
-  if (!authContext) $("loginButton").textContent = t("Вход");
-  $("connect").textContent = activeConnection ? t("Переподключить")
-    : $("mode").dataset.state === "failed" ? t("Повторить") : t("Подключиться");
-  if (response) {
-    const table = !$("grid").hidden;
-    showResult();
-    if (table) tab(false);
+  if (offline) $("mode").textContent = tr("Снимок");
+  $("loginButton").textContent = tr(workspace.authenticated && !workspace.ended() ? "Выйти" : "Вход");
+  $("connect").textContent = tr(
+    activeConnection ? "Переподключить" : $("mode").dataset.state === "failed" ? "Повторить" : "Подключиться",
+  );
+  if (!response) return;
+  const table = !$("grid").hidden,
+    json = !$("jsonResult").hidden;
+  const saved = { camera, factor };
+  showResult(true);
+  if (saved.camera && graph.all.size) {
+    camera = saved.camera;
+    factor = saved.factor;
+    view();
   }
-};
-
+  $("grid").replaceChildren();
+  if (table) tab(false);
+  if (json) $("jsonView").click();
+}
 async function start() {
   clearResults();
-  editor(offline ? overviewQuery : examples["Узлы и рёбра"]);
+  setupTools();
+  const opt = workspace.options;
+  editor(opt.text ?? (offline ? overviewQuery : examples["Узлы и рёбра"]), opt.parameters);
+  $("connect").onclick = connect;
+  $("loginButton").textContent = workspace.authenticated ? tr("Выйти") : tr("Вход");
+  $("loginButton").onclick = workspace.authenticated ? workspace.logout : workspace.login;
+  $("stop").onclick = () => controller?.abort();
+  workspace.ready({
+    disconnect,
+    connect,
+    hasParameters: () => !!params.value.trim(),
+    visible: () => {
+      if (graph && !$("stage").hidden && bounds?.w <= 38) fit();
+    },
+    text: () => query.value,
+    setTheme,
+    setLanguage,
+    abort: () => controller?.abort(),
+  });
+  if (workspace.ended()) return;
   if (offline) {
-    $("mode").textContent = t("Демо · снимок");
+    $("mode").textContent = tr("Снимок");
+    $("loginButton").hidden = $("connect").hidden = true;
     return run();
   }
-  busy(true);
-  $("connectionForm").hidden = false;
-  $("access").hidden = $("paramsButton").hidden = false;
-  const url = new URLSearchParams(location.search);
-  const supplied = url.get("connection");
-  try {
-    const config = await fetch("/config");
-    if (!config.ok) throw Error("Не удалось загрузить настройки Workspace");
-    const defaults = await config.json();
-    forceReadOnly = !!defaults.readOnly;
-    connection.value = supplied || defaults.connection;
-    loadAccess();
-    if (["1", "true"].includes(url.get("readOnly"))) {
-      readOnly.checked = true;
-      readOnly.onchange();
-    }
+  $("paramsButton").hidden = false;
+  if (opt.manual) {
+    $("connect").textContent = tr("Подключиться");
+    statusMessage("idle", "Отключено", "Проверьте адрес сервера", workspace.p.address);
     busy(false);
-    // Links may prefill a target, but cannot initiate an arbitrary connection.
-    if (supplied) {
-      editConnection();
-      return;
-    }
-    await connect();
-  } catch (error) {
-    busy(false);
-    statusMessage("failed", "Нет связи", "Настройки Workspace недоступны", error.message);
+    return;
   }
+  await connect();
+  if (activeConnection && opt.run) run(undefined, opt.text, true);
 }
 start();
