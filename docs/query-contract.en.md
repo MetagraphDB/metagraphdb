@@ -916,6 +916,13 @@ Query SHALL store definitions in Pebble metadata. Catalog changes and response v
 
 With RBAC enabled, the server MUST verify the user and the USAGE privilege in a single active domain on each Metadata and Query call. Catalog authorization considers direct and inherited roles. File-based authorization uses the first matching rule. In combined mode, both sources must grant access. Actions are denied by default. Access control commands are submitted through Query.
 
+#### Scenario: Browsing accessible domains
+
+- **WHEN** a user runs `SHOW AVAILABLE DOMAINS`
+- **THEN** the server checks USAGE in each domain and returns only accessible names
+- **AND** `SHOW CURRENT PRIVILEGES` lists catalog grants to the user's roles in the selected domain
+- **AND** `SHOW EXPOSURES` and `SHOW INCOMING EXPOSURES` require audit or manage_catalog and list outgoing and incoming exposures of the active domain respectively
+
 #### Scenario: Exposing a master record
 
 - **GIVEN** a node has one owner and is exposed to CRM under a policy granting READ and access to the name field

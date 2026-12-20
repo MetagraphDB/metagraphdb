@@ -83,12 +83,13 @@ test("Workspace strings and localized examples have English labels", () => {
   const source = read("cmd/workspace/web/i18n.js");
   const labels = JSON.parse(source.match(/const english = (\{[\s\S]*?\n\});/)[1]);
   const ui = (name) => read("cmd/workspace/web/" + name);
-  for (const file of ["app.js", "write.js", "containers.js", "graph.js"]) {
-    for (const [, key] of ui(file).matchAll(/\bt\("([^"]+)"\)/g)) {
+  for (const file of ["app.js", "write.js", "containers.js", "graph.js", "shell.js", "tools.js", "viewport.js"]) {
+    for (const [, literal] of ui(file).matchAll(/\btr\(("(?:[^"\\]|\\.)*")\)/g)) {
+      const key = JSON.parse(literal);
       assert.ok(labels[key], file + " → " + key);
     }
   }
-  for (const [, key] of ui("index.html").matchAll(/(?:>|(?:title|aria-label|placeholder)=")([^"<>]*?\p{Script=Cyrillic}[^"<>]*?)(?=<|")/gu)) {
+  for (const [, key] of (ui("index.html") + ui("tab.html")).matchAll(/(?:>|(?:title|aria-label|placeholder)=")([^"<>]*?\p{Script=Cyrillic}[^"<>]*?)(?=<|")/gu)) {
     const text = key.trim().replace(/\s+/g, " ");
     if (!["Язык / Language", "Русский"].includes(text)) assert.ok(labels[text], text);
   }

@@ -147,3 +147,23 @@ func TestWorkspaceAuthTransport(t *testing.T) {
 		t.Fatal("unexpected cleartext retry")
 	}
 }
+
+func TestWorkspaceTabEmbedding(t *testing.T) {
+	handler := routes(addr, "localhost:8000", false)
+	for _, path := range []string{"/", "/tab.html", "/config"} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.Host = addr
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		want := "DENY"
+		if path == "/tab.html" {
+			want = "SAMEORIGIN"
+			if res.Header().Get("Content-Security-Policy") != "frame-ancestors 'self'" {
+				t.Fatal(res.Header())
+			}
+		}
+		if res.Code != http.StatusOK || res.Header().Get("X-Frame-Options") != want {
+			t.Fatal(path, res.Code, res.Header())
+		}
+	}
+}

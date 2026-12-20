@@ -17,7 +17,7 @@ func SecurityTokens(text string) ([]string, bool, error) {
 	switch first {
 	case "SHOW":
 		switch second {
-		case "USERS", "ROLES", "GRANTS", "DOMAINS", "CURRENT", "EFFECTIVE", "POLICIES":
+		case "USERS", "ROLES", "GRANTS", "DOMAINS", "AVAILABLE", "EXPOSURES", "INCOMING", "CURRENT", "EFFECTIVE", "POLICIES":
 		default:
 			return nil, false, nil
 		}

@@ -5,6 +5,7 @@
 ## First steps
 
 - **With sample data.** [Start the demo and Workspace](payment.en.md). Follow two paths from the API to the bank, inspect payment verification and find the fragments that share the bank.
+- **In Workspace.** [Manage connections and tabs](workspace.en.md#connections-and-tabs), inspect shared members, and plot selected rows in a graph.
 - **With your own database.** [Run from source or Docker](getting-started.en.md). In an empty database run the [route model](model.en.md#create-a-route-in-one-transaction) write once. Expand Express in [Workspace](workspace.en.md) to compare [adjacency, ownership and membership](model.en.md).
 - **Practice.** Try [11 short MDB Query examples](examples/README.en.md) with expected results.
 

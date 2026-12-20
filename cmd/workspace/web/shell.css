@@ -1,0 +1,496 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font:
+    14px/1.5 Inter,
+    "Segoe UI",
+    Arial,
+    sans-serif;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 7px 10px;
+  min-width: 0;
+}
+button {
+  cursor: pointer;
+  border: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: none;
+  text-align: left;
+}
+button:hover,
+summary:hover {
+  background: var(--soft);
+  color: var(--blue);
+}
+header,
+.row,
+#layout,
+#strip,
+#tabs,
+.tab,
+.pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+header {
+  height: 47px;
+  flex: none;
+  padding: 0 15px;
+  border-bottom: 1px solid var(--line);
+}
+header > svg {
+  color: var(--blue);
+}
+header strong {
+  font-size: 16px;
+  letter-spacing: -0.35px;
+  margin-right: auto;
+}
+header strong span {
+  color: var(--muted);
+  font-weight: 400;
+}
+#search {
+  background: var(--surface);
+  width: 215px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+kbd {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+#layout {
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
+#explorer,
+#work {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#work,
+#views,
+#tree {
+  flex: 1;
+  min-height: 0;
+}
+#explorer {
+  width: clamp(226px, 19vw, 304px);
+  min-width: 214px;
+  max-width: 50vw;
+  resize: horizontal;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  font-size: 13px;
+  padding: 8px;
+  gap: 8px;
+}
+#tree {
+  overflow: auto;
+}
+#explorer > .row {
+  padding-left: 7px;
+}
+#explorer .row > strong,
+#panelTitle {
+  margin-right: auto;
+}
+#explorer .row button {
+  padding: 4px 6px;
+}
+#explorer .row button:first-child {
+  flex: 1;
+}
+#refresh,
+#new,
+#theme,
+#toggle,
+#dismiss,
+#add {
+  font-size: 19px;
+  line-height: 1.35;
+}
+#new {
+  color: var(--blue);
+}
+#tree details {
+  padding-left: 12px;
+}
+#tree > details {
+  padding: 0 0 9px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 9px;
+}
+summary {
+  padding: 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  border-radius: 5px;
+}
+#tree > details > summary {
+  font-weight: 600;
+}
+[data-env] {
+  --accent: #229779;
+}
+[data-env="Production"] {
+  --accent: #d6324e;
+}
+[data-env="Staging"] {
+  --accent: #e09425;
+}
+[data-env="Development"] {
+  --accent: #3277d9;
+}
+.session > summary {
+  border-left: 2px solid var(--accent);
+  background: var(--soft);
+}
+#tree details > button {
+  display: block;
+  width: 100%;
+  padding: 5px 9px;
+}
+small,
+#status {
+  font-size: 12px;
+  color: var(--muted);
+}
+small {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 5px;
+}
+#strip {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  height: 38px;
+  padding-right: 9px;
+  flex: none;
+}
+#tabs {
+  overflow: auto;
+  gap: 0;
+  scrollbar-width: thin;
+}
+.tab {
+  flex: none;
+  border-right: 1px solid var(--line);
+  padding: 0 3px;
+  border-top: 2px solid transparent;
+}
+.tab button {
+  font-size: 13px;
+  max-width: 220px;
+  padding: 7px;
+  height: 35px;
+}
+.tab:has([aria-selected="true"]) {
+  border-color: var(--accent);
+  background: var(--paper);
+  border-right-color: var(--line);
+}
+#tabMore {
+  font-size: 19px;
+  margin-left: auto;
+  flex: none;
+}
+iframe {
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+#status {
+  padding: 3px 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+}
+.collapsed #explorer,
+.full :is(header, #explorer, #strip, #status) {
+  display: none;
+}
+dialog {
+  background: var(--paper);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 22px;
+  width: min(450px, 95vw);
+  max-height: 90dvh;
+}
+dialog::backdrop {
+  background: #16243c55;
+}
+form {
+  display: grid;
+  gap: 12px;
+}
+h2 {
+  margin: 0;
+  font-size: 18px;
+}
+label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+label:has(input[type="checkbox"]) {
+  display: block;
+}
+.pair > * {
+  flex: 1;
+  min-width: 0;
+}
+output,
+#warning {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+form .row {
+  justify-content: flex-end;
+}
+#panel {
+  width: min(670px, 95vw);
+}
+#contents > input,
+#contents button {
+  width: 100%;
+  display: block;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  #explorer {
+    position: absolute;
+    z-index: 2;
+    top: 54px;
+    bottom: 0;
+    width: min(350px, 94vw);
+    max-width: 100%;
+    background: var(--paper);
+    box-shadow: 0 9px 20px #1f3e5f22;
+  }
+  header {
+    padding: 0 5px;
+    gap: 1px;
+  }
+  header strong {
+    font-size: 14px;
+  }
+  header span,
+  kbd,
+  #compare,
+  header svg {
+    display: none;
+  }
+  #search {
+    width: auto;
+  }
+  #strip button {
+    font-size: 12px;
+  }
+}
+
+#contents {
+  overflow: auto;
+}
+#contents table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+#contents th,
+#contents td {
+  border: 1px solid var(--line);
+  padding: 6px;
+}
+#tabs {
+  min-width: 0;
+}
+#strip > #add {
+  flex: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+#tree summary:has(.more) {
+  position: relative;
+  padding-right: 30px;
+}
+#tree summary .more {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 1px;
+  padding: 1px 5px;
+}
+.more,
+#explorerMore {
+  font-size: 17px;
+  line-height: 1.35;
+  color: var(--muted);
+  flex: none;
+}
+.session:not(.active) > summary {
+  background: transparent;
+}
+.session > details.active > summary {
+  color: var(--blue);
+  font-weight: 600;
+}
+.tab button[role="tab"] {
+  max-width: 285px;
+}
+
+#tree
+  :is(.row, .session > details:not(.active) > summary):not(:hover, :focus-within)
+  .more:not([aria-expanded]) {
+  opacity: 0;
+}
+
+header {
+  font-size: 13px;
+  height: 44px;
+}
+header > svg {
+  width: 23px;
+  height: 23px;
+  margin-right: 3px;
+}
+header button,
+#explorer > .row button,
+#add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 30px;
+  min-width: 28px;
+  padding: 0 7px;
+  color: var(--muted);
+}
+#search {
+  justify-content: flex-start;
+}
+.dark #theme [data-icon="moon"],
+body:not(.dark) #theme [data-icon="sun"] {
+  display: none;
+}
+#explorer {
+  background: var(--surface);
+  padding: 10px 9px;
+}
+#explorer > .row {
+  gap: 2px;
+}
+#filter {
+  padding: 6px 9px;
+}
+#tree summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding-block: 5px;
+}
+#tree summary::before {
+  content: "";
+  height: 6px;
+  width: 6px;
+  flex: none;
+  transform: rotate(-45deg);
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  color: var(--muted);
+  margin: 0 3px;
+}
+#tree details[open] > summary::before {
+  transform: rotate(45deg);
+  margin-top: -3px;
+}
+#tree .session > summary > svg {
+  color: var(--accent);
+  flex: none;
+}
+#tree details:not(.session) > summary {
+  font-size: 13px;
+}
+.session:not(.active) > summary:hover {
+  background: var(--hover);
+}
+.tab {
+  color: var(--muted);
+  gap: 0;
+}
+.tab:has([aria-selected="true"]) {
+  color: var(--ink);
+  font-weight: 500;
+}
+.tab button + button {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  height: 25px;
+  width: 25px;
+  padding: 5px;
+}
+.tab button[role="tab"]:hover {
+  background: none;
+  color: var(--ink);
+}
+.lock {
+  vertical-align: -2px;
+  color: var(--blue);
+  margin-right: 6px;
+}
+#status {
+  background: var(--surface);
+  font-size: 11.5px;
+}
+dialog::backdrop {
+  background: #090c1466;
+}
+.dark [data-env="Production"] {
+  --accent: #ff8097;
+}
+.dark [data-env="Local"] {
+  --accent: #58c6aa;
+}
+.dark [data-env="Development"] {
+  --accent: #7aa5ff;
+}
+
+#language{padding:4px;background:none;border:none;font-size:13px;color:var(--muted);}

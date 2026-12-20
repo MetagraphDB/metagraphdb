@@ -44,7 +44,7 @@ In the [demo data](../cmd/workspace/demo/demo.en.mdb), the audit edge connects n
 
 ## Inside the edge
 
-Run `FROM METAGRAPH AS x RETURN x` in Workspace. Expand **Shop** and the **payment** edge from Billing to Bank. Inside that edge, Verification calls the same bank.
+Run `FROM METAGRAPH AS x RETURN x` in Workspace. Inside **Shop**, find the **payment** edge from Billing to Bank. Inside that edge, Verification calls the same bank.
 
 ```text
 FROM EDGE AS payment WHERE payment.name = 'payment'

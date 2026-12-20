@@ -97,9 +97,23 @@ func TestDomainRBAC(t *testing.T) {
 				b := a
 				b.name = "ivan"
 				b.domain = "crm"
+				b.call("SHOW DOMAINS", codes.PermissionDenied)
+				b.call("SHOW EXPOSURES", codes.PermissionDenied)
+				available := b.run("SHOW AVAILABLE DOMAINS")
+				if len(available) != 1 || available[0].Values[0].GetStringValue() != "crm" {
+					t.Fatal(available)
+				}
+				if len(b.run("SHOW CURRENT PRIVILEGES")) == 0 {
+					t.Fatal("missing inherited privileges")
+				}
 				b.count(0, "FROM NODE AS n RETURN n._id")
 				b.call("CREATE ROLE x", codes.PermissionDenied)
 				a.run("EXPOSE NODE 'node-1:1' TO DOMAIN crm USING POLICY mdm.share")
+				a.count(1, "SHOW EXPOSURES")
+				a.domain = "crm"
+				a.count(1, "SHOW INCOMING EXPOSURES")
+				a.count(0, "SHOW EXPOSURES")
+				a.domain = "mdm"
 				rows := b.run("FROM TYPE(mdm.Person) AS n RETURN n.name,n.phone,n.salary,n._properties")
 				if len(rows) != 1 || rows[0].Values[0].GetStringValue() != "Vasya" || !rows[0].Values[1].GetNull() || !rows[0].Values[2].GetNull() || strings.Contains(rows[0].String(), "secret") {
 					t.Fatal(rows)

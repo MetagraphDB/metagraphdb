@@ -28,16 +28,29 @@ test("type completion distinguishes declarations, names, expressions and literal
   assert.deepEqual(suggest("CREATE TYPE Order ON NODE ex").words, ["EXPLICIT"]);
   assert.deepEqual(suggest("WRITE { CREATE EDGE OF t").words, ["TYPE"]);
   for (const before of [
-    "FROM TYPE(", "MATCH (n:", "MATCH (n)-[e: ", "MATCH (n)-[:", "WHERE n IS NOT TYPE ", "DROP TYPE ",
-    "CREATE NODE OF TYPE ", "CREATE NODE OF TYPE First, ", "ADD IF NOT EXISTS TYPE ",
+    "FROM TYPE(",
+    "MATCH (n:",
+    "MATCH (n)-[e: ",
+    "MATCH (n)-[:",
+    "WHERE n IS NOT TYPE ",
+    "DROP TYPE ",
+    "CREATE NODE OF TYPE ",
+    "CREATE NODE OF TYPE First, ",
+    "ADD IF NOT EXISTS TYPE ",
     "REMOVE IF EXISTS TYPE ",
   ]) {
-    assert.deepEqual(suggest(before + "or"), { typePrefix: "OR", start: before.length, end: before.length + 2 });
+    assert.deepEqual(suggest(before + "or"), {
+      typePrefix: "OR",
+      start: before.length,
+      end: before.length + 2,
+    });
   }
   assert.equal(suggest("'FROM TYPE(o"), null);
   assert.equal(suggest("// MATCH (n:o"), null);
-  assert.equal(queryMarkup("n.explicit IS TYPE Foo RETURN TYPES(n) // EXPLICIT", (s) => s),
-    "n.explicit <b>IS</b> <b>TYPE</b> Foo <b>RETURN</b> <b>TYPES</b>(n) <i>// EXPLICIT</i>");
+  assert.equal(
+    queryMarkup("n.explicit IS TYPE Foo RETURN TYPES(n) // EXPLICIT", (s) => s),
+    "n.explicit <b>IS</b> <b>TYPE</b> Foo <b>RETURN</b> <b>TYPES</b>(n) <i>// EXPLICIT</i>",
+  );
 });
 
 function mockEditor(text, loadTypes) {
@@ -54,7 +67,9 @@ function mockEditor(text, loadTypes) {
   const menu = {
     hidden: true,
     ownerDocument: { createElement: () => ({ setAttribute() {}, scrollIntoView() {} }) },
-    replaceChildren(...items) { this.children = items; },
+    replaceChildren(...items) {
+      this.children = items;
+    },
   };
   enableQueryCompletion(input, menu, loadTypes);
   const press = (keys) => input.dispatchEvent(Object.assign(new Event("keydown"), keys));
@@ -88,7 +103,9 @@ test("an obsolete catalog response cannot overwrite edits", async () => {
 test("Ctrl+Space completes an unambiguous keyword and refreshes the overlay", () => {
   const { input, menu, press } = mockEditor("RETURN red");
   let refreshed = false;
-  input.addEventListener("input", () => { refreshed = true; });
+  input.addEventListener("input", () => {
+    refreshed = true;
+  });
   press({ ctrlKey: true, code: "Space" });
   assert.equal(input.value, "RETURN REDUCE");
   assert.equal(menu.hidden, true);
@@ -107,4 +124,15 @@ test("Escape dismisses suggestions and Enter inserts the selected option", () =>
   press({ key: "Enter" });
   assert.equal(input.value, "x INTERSECTS");
   assert.equal(menu.hidden, true);
+});
+
+const { statementAt } = require("./web/tools.js");
+test("statement execution respects quoted semicolons, comments and WRITE blocks", () => {
+  const text = "SHOW TYPES; WRITE { // ;\n CREATE NODE AS n SET name='a;\\'b'; RETURN n; }; SHOW SCHEMA";
+  assert.equal(statementAt(text, 0), "SHOW TYPES");
+  assert.equal(
+    statementAt(text, text.indexOf("RETURN")).trim(),
+    "WRITE { // ;\n CREATE NODE AS n SET name='a;\\'b'; RETURN n; }",
+  );
+  assert.equal(statementAt(text, text.length).trim(), "SHOW SCHEMA");
 });

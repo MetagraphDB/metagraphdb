@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>MetagraphDB Workspace</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="menu.css" />
+    <link rel="stylesheet" href="theme.css" />
+  </head>
+  <body>
+    <header>
+      <span id="mode" role="status"></span>
+      <button id="connect" hidden>Повторить</button>
+      <button id="loginButton" hidden>Вход</button>
+      <button id="executed" hidden></button
+      ><label class="examples"
+        ><span data-icon="book"></span
+        ><select id="examples" aria-label="Примеры запросов">
+          <option value="" disabled selected>Примеры</option>
+        </select></label
+      >
+      <button id="paramsButton" aria-controls="paramsPanel" aria-expanded="false" hidden>
+        <span data-icon="params"></span><span id="paramsLabel">Параметры</span>
+      </button>
+      <div class="runGroup">
+        <button id="stop" hidden>Остановить</button>
+        <button id="run" class="primary" title="Выполнить текст или выделение (Ctrl + Enter)">
+          <span data-icon="play"></span>Выполнить
+        </button>
+        <button id="runMore" class="primary" title="Команды редактора" aria-label="Команды редактора">
+          <span data-icon="down"></span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="editor">
+        <pre id="lines" aria-hidden="true"></pre>
+        <div class="code">
+          <pre id="highlight" aria-hidden="true"></pre>
+          <textarea
+            id="query"
+            aria-label="Запрос MDB"
+            aria-autocomplete="list"
+            aria-controls="completions"
+            aria-keyshortcuts="Control+Space"
+            spellcheck="false"
+            wrap="off"
+          ></textarea>
+        </div>
+        <ul id="completions" role="listbox" aria-label="Подсказки MDB" hidden></ul>
+        <div id="paramsPanel" hidden>
+          <label for="parameters">Параметры · JSON</label>
+          <textarea id="parameters" spellcheck="false" placeholder='{"id":{"graphId":"node-1:1"}}'></textarea>
+        </div>
+      </section>
+      <div id="error" role="alert" hidden></div>
+      <section class="result">
+        <div class="toolbar">
+          <div class="tabs">
+            <button id="graph"><span data-icon="network"></span>Граф</button
+            ><button id="table"><span data-icon="table"></span>Таблица</button>
+            <button id="jsonView">JSON</button>
+          </div>
+          <div id="summary"></div>
+          <details id="labels" hidden>
+            <summary><span data-icon="sliders"></span>Вид графа</summary>
+            <div class="choices">
+              <label
+                >Раскладка<select id="layoutMode" aria-label="Раскладка">
+                  <option value="containers">Контуры</option>
+                  <option value="hierarchy">Иерархия</option>
+                  <option value="radial">Радиальная</option>
+                  <option value="flat">Граф</option>
+                </select></label
+              >
+              <label
+                >Фрагменты<select id="fragmentShape" aria-label="Форма фрагментов" title="Форма фрагментов">
+                  <option value="rect">▢ Прямоугольники</option>
+                  <option value="circle">◯ Пузыри</option>
+                </select></label
+              >
+
+              <label>Узлы<select id="nodeLabel" aria-label="Подпись узлов"></select></label>
+              <label>Рёбра<select id="edgeLabel" aria-label="Подпись рёбер"></select></label>
+              <div class="foldActions">
+                <button id="unfold" hidden>Раскрыть всё</button><button id="fold">Свернуть всё</button>
+              </div>
+              <button id="resetLayout">Сбросить расположение</button>
+            </div>
+          </details>
+          <span id="timing"></span>
+          <select id="export" aria-label="Экспорт">
+            <option value="">Экспорт</option>
+            <option>CSV</option>
+            <option>JSON</option>
+            <option>SVG</option>
+            <option>PNG</option>
+            <option>GraphML</option>
+          </select>
+          <button id="maximize" title="На весь экран" aria-label="На весь экран">
+            <span data-icon="expand"></span>
+          </button>
+        </div>
+        <div id="writeReport" role="status" hidden></div>
+        <nav id="trail"></nav>
+        <div id="stage" hidden>
+          <div id="map">
+            <canvas id="overview" hidden aria-hidden="true"></canvas>
+            <svg id="canvas" aria-label="Метаграф"></svg>
+            <svg id="minimap" hidden aria-label="Миникарта"></svg>
+            <div id="graphTools">
+              <button id="graphFind"><span data-icon="search"></span>Найти в графе</button
+              ><button id="overlaps">Пересечения</button>
+            </div>
+            <nav id="crumbs" aria-label="Путь по фрагментам"></nav>
+            <div class="zoom">
+              <button id="minus" aria-label="Уменьшить">−</button><span id="scale"></span
+              ><button id="plus" aria-label="Увеличить">+</button>
+              <button id="fit" title="Вписать граф" aria-label="Вписать граф">
+                <span data-icon="fit"></span>
+              </button>
+            </div>
+            <button id="allRows" hidden>К исходному графу</button>
+            <div id="legend"><i></i>Узел<b>→</b>Ребро<em></em>Фрагмент</div>
+          </div>
+          <aside id="details"></aside>
+        </div>
+        <div id="tableTools" hidden>
+          <button id="plotRows" hidden>Граф по выбранным</button>
+          <button id="clearRows" hidden>Снять отметки</button>
+          <input id="filterRows" placeholder="Фильтр по строкам" aria-label="Фильтр по строкам" /><button
+            id="copyRows"
+          >
+            Копировать TSV
+          </button>
+        </div>
+        <pre id="jsonResult" hidden></pre>
+        <div id="grid" hidden></div>
+        <div id="empty">
+          <span data-icon="network"></span>
+          <strong id="emptyTitle">Подключение к MetagraphDB</strong>
+          <span id="emptyHint">Проверяем доступность сервера</span>
+        </div>
+      </section>
+    </main>
+    <script src="i18n.js"></script>
+    <script src="icons.js"></script>
+    <script src="menu.js"></script>
+    <script src="model.js"></script>
+    <script src="graph.js"></script>
+    <script src="viewport.js"></script>
+    <script src="containers.js"></script>
+    <script src="write.js"></script>
+    <script src="editor.js"></script>
+    <script src="tools.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

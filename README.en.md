@@ -16,7 +16,9 @@ The API sends data directly to the queue inside the **Orders** node. The **audit
 
 ## Workspace
 
-Run `FROM METAGRAPH AS x RETURN x` in [Workspace](docs/workspace.en.md) on the [demo database](#quick-start). Expand **Shop**, then the **Orders** node and the **payment** edge.
+Open the [demo database](#quick-start) in [Workspace](docs/workspace.en.md) and run `FROM METAGRAPH AS x RETURN x`. Select **Intersections** to see why Stock belongs to both Shop and Orders. Use **Graph view** to switch between rectangular and circular fragments.
+
+Open connections and domains in separate tabs. Choose **Read-only** in a connection’s context menu to protect its tabs. A lock marks each protected tab. Select rows in the table to graph just those results.
 
 ![Workspace showing the shop graph with Orders and payment expanded. Stock and Bank each appear once.](docs/workspace.en.png)
 

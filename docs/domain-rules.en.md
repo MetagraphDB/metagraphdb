@@ -17,7 +17,7 @@ export MDB_ADMIN_PASSWORD
 ./build/out -config config.yaml
 ```
 
-With [config.yaml](../config.yaml) the server listens on `127.0.0.1:8001`. Without a YAML file, the default port is `8000`. In another terminal, run `go run ./cmd/workspace -connection 127.0.0.1:8001`. Open [Workspace](http://localhost:3000/?lang=en), open the sign-in dialog, clear the checkbox for TLS between Workspace and the database, and enter your username and password. Run `SHOW CURRENT USER` to verify your sign-in.
+With [config.yaml](../config.yaml) the server listens on `127.0.0.1:8001`. Without a YAML file, the default port is `8000`. In another terminal, run `go run ./cmd/workspace -connection 127.0.0.1:8001`. Open [Workspace](http://localhost:3000/?lang=en), choose **Sign in…** from the connection menu, clear the checkbox for TLS between Workspace and the database, and enter your username and password. Run `SHOW CURRENT USER` to verify your sign-in.
 
 **Without TLS, passwords, tokens and data travel in plaintext.** With RBAC enabled in this mode, the server listens only on `127.0.0.1` by default. Use TLS for external connections. The replication channel has its own mandatory mTLS settings.
 

@@ -10,6 +10,8 @@ Select a domain in the Workspace sign-in dialog or send the `metagraph-domain` h
 
 | Command | Result |
 | --- | --- |
+| `SHOW AVAILABLE DOMAINS` | Domains where the signed-in user has `USAGE` |
+| `SHOW CURRENT PRIVILEGES` | Catalog grants to the current user’s roles in this domain as JSON rows. File mode returns an empty list. Policies and file rules may further restrict access |
 | `SHOW CURRENT USER` | Username or service account name |
 | `SHOW CURRENT DOMAIN` | Active domain for the call |
 | `SHOW CURRENT ROLES` | User’s roles, including inherited roles |
@@ -82,6 +84,8 @@ After `UNEXPOSE`, Ivan’s query returns zero rows. The original record remains 
 ## Diagnostics
 
 With `audit` or `manage_catalog` permission, you can run `SHOW USERS`, `SHOW ROLES`, `SHOW DOMAINS`, `SHOW POLICIES`, `SHOW GRANTS FOR role` and `SHOW EFFECTIVE PRIVILEGES FOR user`. The last two commands list catalog grants.
+
+With the same permissions, use `SHOW EXPOSURES` for objects exposed by the active domain and `SHOW INCOMING EXPOSURES` for objects exposed to it. Each JSON row gives the GraphID `id`, owner domain `owner`, target domain `domain` and policy name `policy`.
 
 To check the actual access decision before revoking the exposure, run the following query in `crm` as an auditor with `audit` permission.
 

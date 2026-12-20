@@ -3,145 +3,101 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="mark.svg" />
     <title>MetagraphDB Workspace</title>
-    <link rel="icon" href="mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="shell.css" />
+    <link rel="stylesheet" href="menu.css" />
+    <link rel="stylesheet" href="theme.css" />
   </head>
   <body>
-    <dialog id="loginDialog" aria-labelledby="loginTitle">
-      <form id="loginForm">
-        <img class="logo" src="mark.svg" width="36" height="36" alt="" />
-        <strong id="loginTitle">Вход в MetagraphDB</strong>
-        <span id="loginHost"></span>
-        <label class="tlsChoice"><input id="loginTLS" type="checkbox" checked /> TLS между Workspace и базой</label>
-        <small id="tlsWarning" hidden>Без TLS пароль и данные передаются открыто. Используйте этот режим только в доверенной сети.</small>
-        <label>Домен<input id="domain" placeholder="По умолчанию" pattern="[a-zA-Z_][a-zA-Z0-9_]*" /></label>
-        <label>Пользователь<input id="loginName" required autocomplete="username" pattern="[a-zA-Z_][a-zA-Z0-9_]*" /></label>
-        <label>Пароль<input id="loginSecret" type="password" required autocomplete="current-password" /></label>
-        <div>
-          <button id="signOut" type="button">Выйти</button>
-          <button id="cancelLogin" type="button">Отмена</button>
-          <button type="submit">Войти</button>
-        </div>
-      </form>
-    </dialog>
     <header>
-      <img class="logo" src="mark.svg" width="32" height="32" alt="" />
+      <button id="toggle" aria-label="Панель подключений" title="Панель подключений">
+        <span data-icon="sidebar"></span>
+      </button>
+      <img src="mark.svg" width="27" height="27" alt="" />
       <strong>MetagraphDB <span>Workspace</span></strong>
-      <form id="connectionForm" hidden>
-        <label for="connection">gRPC</label>
-        <input
-          id="connection"
-          aria-label="Строка подключения"
-          title="host:port или grpc://host:port"
-          placeholder="host:port"
-          maxlength="275"
-          spellcheck="false"
-          autocomplete="off"
-          autocapitalize="off"
-          required
-        />
-        <button id="loginButton" type="button">Вход</button>
-        <button id="connect" type="submit">Подключиться</button>
-      </form>
-      <label id="access" hidden><input type="checkbox" id="readOnly" />Только чтение</label>
-      <span id="mode" role="status"></span>
-      <label class="examples"
-        ><span data-icon="book"></span
-        ><select id="examples" aria-label="Примеры запросов">
-          <option value="" disabled selected>Примеры запросов</option>
-        </select></label
-      >
+      <button id="search"><span data-icon="search"></span>Поиск <kbd>Ctrl K</kbd></button>
+      <button id="history"><span data-icon="history"></span>История</button>
       <select id="language" aria-label="Язык / Language" title="Язык / Language">
         <option value="ru" lang="ru" aria-label="Русский">RU</option>
         <option value="en" lang="en" aria-label="English">EN</option>
       </select>
+      <button id="theme" title="Изменить тему" aria-label="Изменить тему">
+        <span data-icon="moon"></span><span data-icon="sun"></span>
+      </button>
     </header>
-    <main>
-      <section class="editor">
-        <pre id="lines" aria-hidden="true"></pre>
-        <div class="code">
-          <pre id="highlight" aria-hidden="true"></pre>
-          <textarea
-            id="query"
-            aria-label="Запрос MDB"
-            aria-autocomplete="list"
-            aria-controls="completions"
-            aria-keyshortcuts="Control+Space"
-            spellcheck="false"
-            wrap="off"
-          ></textarea>
+    <div id="layout">
+      <aside id="explorer">
+        <div class="row">
+          <strong>Подключения</strong
+          ><button id="refresh" title="Обновить каталог"><span data-icon="refresh"></span></button
+          ><button id="explorerMore" aria-label="Меню профилей" title="Профили">⋯</button
+          ><button id="new" title="Новое подключение"><span data-icon="plus"></span></button>
         </div>
-        <ul id="completions" role="listbox" aria-label="Подсказки MDB" hidden></ul>
-        <div id="paramsPanel" hidden>
-          <label for="parameters">Параметры · JSON</label>
-          <textarea
-            id="parameters"
-            spellcheck="false"
-            placeholder='{"id":{"graphId":"node-1:1"}}'
-          ></textarea>
+        <input id="filter" type="search" placeholder="Найти в дереве" aria-label="Найти в дереве" />
+        <div id="tree"></div>
+        <input type="file" accept=".json" hidden id="file" />
+      </aside>
+      <div id="work">
+        <div id="strip">
+          <div id="tabs" role="tablist"></div>
+          <button id="add" title="Новый запрос"><span data-icon="plus"></span></button
+          ><button id="tabMore" title="Действия с вкладкой" aria-label="Действия с вкладкой">⋯</button>
         </div>
-        <div class="actions">
-          <button id="run" class="primary" title="Ctrl + Enter">
-            <span data-icon="play"></span>Выполнить</button
-          ><small>Ctrl + Enter<br /><span title="Дополнить ключевое слово">Ctrl + Пробел</span></small>
-          <button id="paramsButton" aria-controls="paramsPanel" aria-expanded="false" hidden>
-            Параметры
-          </button>
+        <div id="views"></div>
+        <div id="status" role="status">Загрузка Workspace…</div>
+      </div>
+    </div>
+    <dialog id="profileDialog">
+      <form id="settings">
+        <h2>Подключение</h2>
+        <label>Название<input id="name" placeholder="По адресу сервера" maxlength="64" /></label>
+        <label
+          >gRPC<input id="connection" required placeholder="host:port" maxlength="275" autocomplete="off"
+        /></label>
+        <div class="pair">
+          <label>Группа<input id="folder" maxlength="50" /></label>
+          <label
+            >Окружение<select id="environment">
+              <option>Local</option>
+              <option>Development</option>
+              <option>Staging</option>
+              <option>Production</option>
+            </select></label
+          >
         </div>
-      </section>
-      <div id="error" role="alert" hidden></div>
-      <section class="result">
-        <div class="toolbar">
-          <div class="tabs">
-            <button id="graph"><span data-icon="network"></span>Граф</button
-            ><button id="table"><span data-icon="table"></span>Таблица</button>
-          </div>
-          <div id="summary"></div>
-          <button id="unfold" hidden>Раскрыть всё</button>
-          <details id="labels" hidden>
-            <summary>Подписи</summary>
-            <div class="choices">
-              <label>Узлы<select id="nodeLabel" aria-label="Подпись узлов"></select></label>
-              <label>Рёбра<select id="edgeLabel" aria-label="Подпись рёбер"></select></label>
-              <small
-                >Авто выбирает name, затем title и GraphID. Если выбранного свойства нет, виден
-                GraphID.</small
-              >
-            </div>
-          </details>
-          <span id="timing"></span>
+        <label><input id="favorite" type="checkbox" /> В избранном</label>
+        <label><input id="tls" type="checkbox" checked /> TLS между Workspace и базой</label>
+        <small id="warning" hidden
+          >Без TLS данные и пароль передаются открыто. Используйте только в доверенной сети.</small
+        >
+        <div class="pair">
+          <label
+            >Домен<input id="domain" placeholder="По умолчанию" pattern="[a-zA-Z_][a-zA-Z0-9_]*"
+          /></label>
+          <label
+            >Пользователь<input id="user" autocomplete="username" pattern="[a-zA-Z_][a-zA-Z0-9_]*"
+          /></label>
         </div>
-        <div id="writeReport" role="status" hidden></div>
-        <nav id="trail"></nav>
-        <div id="stage" hidden>
-          <div id="map">
-            <svg id="canvas" aria-label="Метаграф"></svg>
-            <div class="zoom">
-              <button id="minus" aria-label="Уменьшить">−</button><span id="scale"></span
-              ><button id="plus" aria-label="Увеличить">+</button>
-              <button id="fit" title="Вписать граф" aria-label="Вписать граф">
-                <span data-icon="fit"></span>
-              </button>
-            </div>
-            <div id="legend"><i></i>Узел<b>→</b>Ребро<em></em>Фрагмент</div>
-          </div>
-          <aside id="details"></aside>
+        <label>Пароль<input id="secret" type="password" autocomplete="current-password" /></label>
+        <small>Пароль и ключ сессии не сохраняются в профиле.</small>
+        <output id="feedback" role="alert"></output>
+        <div class="row">
+          <button type="button" id="cancel">Отмена</button><button type="button" id="check">Проверить</button
+          ><button id="submit" class="primary">Подключиться</button>
         </div>
-        <div id="grid" hidden></div>
-        <div id="empty">
-          <img src="mark.svg" width="48" height="48" alt="" />
-          <strong id="emptyTitle">Подключение к MetagraphDB</strong>
-          <span id="emptyHint">Проверяем доступность сервера</span>
-        </div>
-      </section>
-    </main>
+      </form>
+    </dialog>
+    <dialog id="panel">
+      <div class="row">
+        <h2 id="panelTitle"></h2>
+        <button id="dismiss" aria-label="Закрыть">×</button>
+      </div>
+      <div id="contents"></div>
+    </dialog>
     <script src="i18n.js"></script>
-    <script src="model.js"></script>
-    <script src="graph.js"></script>
-    <script src="containers.js"></script>
-    <script src="write.js"></script>
-    <script src="editor.js"></script>
-    <script src="app.js"></script>
+    <script src="icons.js"></script>
+    <script src="menu.js"></script>
+    <script src="shell.js"></script>
   </body>
 </html>
