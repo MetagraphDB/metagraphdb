@@ -10,13 +10,22 @@ type AttributeScan struct {
 }
 
 func (p *Plan) AttributeScan() (AttributeScan, bool) {
-	if p.HasStages() {
+	if p.aggregate || len(p.columns) != 1 || !isBindingID(p.columns[0].Expr, 0) {
 		return AttributeScan{}, false
 	}
-	if p.aggregate || p.sourceSeek != nil || p.source == nil || (p.source.kind != OP_SCAN_NODES && p.source.kind != OP_SCAN_EDGES) ||
-		p.hasMatch || p.fragmentRows != nil || p.fragmentScope != nil || p.beforeMatch == nil ||
-		len(p.columns) != 1 || p.columns[0].Expr.kind != OP_FIELD_ID ||
-		p.columns[0].Expr.input.kind != OP_BINDING || p.columns[0].Expr.input.bindingIndex != 0 {
+	return p.attributeFilter()
+}
+
+// IndexEquality allows arbitrary projections and aggregates because the
+// index yields owners, not values, and the executor rechecks the predicate.
+func (p *Plan) IndexEquality() (AttributeScan, bool) {
+	f, ok := p.attributeFilter()
+	return f, ok && f.Op == PRED_EQUAL
+}
+
+func (p *Plan) attributeFilter() (AttributeScan, bool) {
+	if p.HasStages() || p.sourceSeek != nil || p.source == nil || (p.source.kind != OP_SCAN_NODES && p.source.kind != OP_SCAN_EDGES) ||
+		p.hasMatch || p.fragmentRows != nil || p.fragmentScope != nil || p.beforeMatch == nil {
 		return AttributeScan{}, false
 	}
 	filter := p.beforeMatch

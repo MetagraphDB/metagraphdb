@@ -14,7 +14,7 @@ func (db *MetagraphDb) setAttributeHead(owner entities.MetaEntity, id graphid.Gr
 		return db.NodeRepo.Set(owner.(*entities.Node))
 	case graphid.ENTITY_TYPE_EDGE:
 		owner.SetFirstAttributeId(id)
-		return db.EdgeRepo.Set(owner.(*entities.Edge))
+		return db.EdgeRepo.SetAttributeHead(owner.GraphId(), id)
 	}
 	return nil
 }

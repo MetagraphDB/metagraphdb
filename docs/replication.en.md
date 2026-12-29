@@ -67,6 +67,23 @@ replication:
 - Environment variables such as `MDB_REPLICATION_MASTER_ADDRESS` override YAML. Only `async` mode is supported. An empty role keeps a regular database standalone.
 - Build with `go build -o build/out ./cmd`. Run `./build/out -config master.yaml` on the primary and `./build/out -config slave.yaml` on replicas. The replication port defaults to 9001.
 
+## Local status check
+
+When security settings restrict client access on replicas, use the separate local operator socket for failover. It is disabled by default. On each node, create a private directory with mode 0700 owned by the server user before startup. Choose an absolute socket path inside the directory. OS permissions control access. The socket returns no graph data and leaves client access rules unchanged.
+
+```yaml
+replication:
+  status_socket: /run/metagraphdb/status.sock
+```
+
+Add the setting to the existing `replication` section. For example, as the server user on the same host run
+
+```bash
+socat -u UNIX-CONNECT:/run/metagraphdb/status.sock STDOUT
+```
+
+Each connection receives a single JSON line before closing. It contains `Role`, `Cluster`, `Format`, `Instance`, `Epoch`, `History`, `LSN`, `Ready` and a UTC timestamp `ObservedAt`. For planned handover, stop new changes on the primary, drain accepted writes and poll both sides again. Compare distinct instances of the same cluster with matching format, epoch and nonempty history. Require `Ready=true` and equal LSNs. A missing or stale response means lag is unknown. After a primary failure its last observed position may omit recent writes.
+
 ## Guarantees and lag
 
 Replica `WRITE` returns `FailedPrecondition`. Storage also blocks direct repository writes. Disconnected replicas serve the last fully applied state. During a full load new reads return `Unavailable` and existing snapshots stay consistent.
@@ -114,6 +131,20 @@ Physical transaction operations follow in LSN order in chunks up to 256 KiB. SHA
 2. **Fence the old primary** and prevent automatic restart. Epoch validation at connection time cannot stop isolated writes.
 3. Stop the selected replica. Keep its directory, `instance_id` and `cluster_id`. For generation 1 to 2 set `role: master`, `epoch: 2`, `promote_from_epoch: 1`, configure `listen` and the server certificate, then start. This creates a new history and reloads GraphID reservations. Remove `promote_from_epoch` after successful startup.
 4. Stop other replicas and set the new address and `epoch: 2`. They reload on restart. Old read tokens expire. Rejoin the old primary as a replica only with an empty directory. Keep its old data for reconciliation.
-5. Verify positions via `Metadata` and redirect writes to the new primary.
+5. Verify positions via local sockets or `Metadata` (when client access is allowed) and redirect writes to the new primary.
 
 See [replication.proto](../service/replication/pb/replication.proto). Use `service/replication/generate.sh` with protoc, protoc-gen-go and protoc-gen-go-grpc. Run `go test ./...` and `go test -race -run 'Replication|TestPebbleSnapshotWaitsForWAL' ./lib/... ./service/...`.
+
+## Journal size and record format
+
+Within a single WRITE the journal retains the last mutation of each physical key, including deletions and empty values. To bound temporary memory, the encoder may send all mutations in large batches. Each LSN starts a new record. A sync group preserves individual transaction positions.
+
+Version 1 is the default. For a **new** cluster, set `replication.attribute_deltas: true` on every node before starting replication to select v2. When only the header of an attribute record of at least 4,096 bytes changes, the journal carries the new header and a checksum of the resulting record. A replica reconstructs the value from the previous version, verifies the checksum and applies the update atomically with its LSN. A mismatch rejects the transaction without advancing its position. Full snapshots still send entire values.
+
+This reduces traffic when appending a property after a large value. It introduces an additional read of large attributes on the master. Compare initial load and update costs before choosing the format. Both versions use the same rules for repeated keys and the same limits on the original WRITE.
+
+Version 1 and version 2 require matching replication directories and peer formats. Changing the flag on an existing replication directory is rejected. Switching formats requires a data transfer to a separate cluster and new replica snapshots. Preserve the original directories and configuration before migrating. Existing clusters can leave the option disabled.
+
+### Property index compatibility
+
+Upgrade cluster nodes, starting with replicas, before the first write with `UNIQUE`. A replica advertises index support when it opens a stream. Once an index is installed the master rejects transfers to older clients with `FailedPrecondition`, even with `attribute_deltas` disabled. Index data and readiness changes share the graph transaction's LSN. A full snapshot remains unavailable until transfer completes. Account for the [directory format change](query-catalog.en.md#unique) in backup and rollback plans.

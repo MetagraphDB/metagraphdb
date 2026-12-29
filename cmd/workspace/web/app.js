@@ -407,7 +407,7 @@ function showResult(keepTable = false) {
     if (response.loaded.size) {
       // Additional reads extend the scene only. The result table stays unchanged.
       const prefix = sceneRows.slice(0, graph.truncatedAt ?? sceneRows.length);
-      const enlarged = model(prefix.concat(...response.loaded.values()), Infinity);
+      const enlarged = model(prefix.concat(...response.loaded.values()), Infinity, prefix.length);
       enlarged.truncatedAt = graph.truncatedAt;
       graph = enlarged;
     }
@@ -453,6 +453,9 @@ function showResult(keepTable = false) {
     $("summary").textContent +=
       tr(" · с раскрытиями") +
       ([...response.loaded.values()].some((rows) => rows.length >= 101) ? " · LIMIT 100" : "");
+  if (graph.invalidTopology) $("summary").textContent += " · " + tr("Противоречивые данные о рёбрах");
+  else if ([...graph.edges.values()].some((e) => e.unknownDirection))
+    $("summary").textContent += " · " + tr("Направление ребра неизвестно");
   $("trail").innerHTML =
     historyStack.length < 2
       ? ""
@@ -547,9 +550,10 @@ function select(id) {
       tr("Концы ребра") +
       '</h3><div class="direction">' +
       jump(x.fromId) +
-      " → " +
+      (x.unknownDirection ? " — " : " → ") +
       jump(x.toId) +
       "</div>";
+    if (x.unknownDirection) html += tr("Направление ребра неизвестно");
     if (x.exits?.length) html += tr("<h3>Выходит из</h3>") + x.exits.map(chip).join("");
     if (x.enters?.length) html += tr("<h3>Входит в</h3>") + x.enters.map(chip).join("");
   }

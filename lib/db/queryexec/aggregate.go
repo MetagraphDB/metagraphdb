@@ -90,10 +90,7 @@ func newGroup(columns []query.Column) *group {
 
 func keepCell(c Cell) Cell {
 	if c.Path != nil {
-		path := *c.Path
-		path.Nodes = slices.Clone(path.Nodes)
-		path.Edges = slices.Clone(path.Edges)
-		c.Path = &path
+		c.Path = c.Path.clone()
 	}
 	return c
 }
@@ -102,7 +99,7 @@ func retainedPayload(c Cell) int {
 	size := c.payloadBytes()
 	size += retainedContainers(c)
 	if c.Path != nil {
-		size += 32*(len(c.Path.Nodes)+len(c.Path.Edges)) + 64
+		size += 32*(len(c.Path.Nodes)+len(c.Path.Edges)) + int(unsafe.Sizeof(Path{})) + len(c.Path.Reversed)
 	}
 	return size
 }
@@ -177,6 +174,9 @@ func (g *group) accumulate(b *aggregateBudget, plan *query.Plan, columns []query
 			}
 			dst.List = append(dst.List, keepCell(c))
 		case query.OP_MIN, query.OP_MAX:
+			if err := scalarOperands("MIN/MAX", c); err != nil {
+				return err
+			}
 			if dst.Null || x.Kind() == query.OP_MIN && compareSortCells(c, *dst) < 0 || x.Kind() == query.OP_MAX && compareSortCells(c, *dst) > 0 {
 				if err := b.reserve(len(c.String) - len(dst.String)); err != nil {
 					return err
@@ -283,14 +283,15 @@ func (g *group) finish(e *execution, plan *query.Plan, cols []query.Column) (boo
 
 // aggregate retains only one accumulator per group, not the input rows.
 // With DISTINCT alone and no ordering, LIMIT stops the producer immediately.
-func (e *execution) aggregate(plan *query.Plan, columns []query.Column, result Result) (Result, error) {
+func (e *execution) aggregate(plan *query.Plan, columns []query.Column, result Result, consume func([]Cell) error) (Result, error) {
+	count := 0
 	b := &aggregateBudget{e: e, limit: e.db.Config.Query.Effective().SortMaxBytes}
 	if e.profile != nil {
 		defer e.measure(profileAggregate)()
 		defer func() {
 			stats := &e.profile[profileAggregate]
 			stats.peakBytes = max(stats.peakBytes, b.used)
-			stats.rows += len(result.Rows)
+			stats.rows += count
 		}()
 	}
 	offset := plan.Offset()
@@ -305,15 +306,22 @@ func (e *execution) aggregate(plan *query.Plan, columns []query.Column, result R
 		for _, c := range row {
 			size += c.payloadBytes()
 			if c.Path != nil {
-				size += 10 * (len(c.Path.Nodes) + len(c.Path.Edges))
+				size += c.Path.minBytes()
 			}
 		}
 		if size > e.resultLimit()-bytes {
-			return &BudgetError{Reason: "response_projection_bytes", Operator: "aggregate", Limit: e.resultLimit(), Used: bytes, Requested: size, Rows: len(result.Rows), Work: e.work}
+			return &BudgetError{Reason: "response_projection_bytes", Operator: "aggregate", Limit: e.resultLimit(), Used: bytes, Requested: size, Rows: count, Work: e.work}
 		}
 		bytes += size
-		result.Rows = append(result.Rows, row)
-		if limited && int64(len(result.Rows)) == limit {
+		if consume != nil {
+			if err := consume(row); err != nil {
+				return err
+			}
+		} else {
+			result.Rows = append(result.Rows, row)
+		}
+		count++
+		if limited && int64(count) == limit {
 			return errLimitReached
 		}
 		return nil
@@ -351,6 +359,9 @@ func (e *execution) aggregate(plan *query.Plan, columns []query.Column, result R
 		}
 		entry := orderedRow{keys: make([]Cell, len(positions)), position: len(pending)}
 		for i, pos := range positions {
+			if err := scalarOperands("ORDER BY", row[pos]); err != nil {
+				return err
+			}
 			entry.keys[i] = row[pos]
 		}
 		pending = append(pending, row)

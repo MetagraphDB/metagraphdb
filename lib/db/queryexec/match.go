@@ -10,7 +10,26 @@ import (
 	"metagraph-db/lib/query"
 )
 
-func (e *execution) matchRows(start value, fragment *query.Expr, match query.Match, yield func(bindings, *repo.FragmentMembership) error) error {
+type matchOptions struct {
+	smallBatch bool
+	countOnly  bool
+}
+
+func matchOptionsFor(plan *query.Plan) matchOptions {
+	if plan.HasStages() || plan.HasOrder() {
+		return matchOptions{}
+	}
+	if plan.Aggregate() {
+		cols := plan.Columns()
+		countOnly := len(cols) == 1 && cols[0].Expr.Kind() == query.OP_COUNT && cols[0].Expr.Input() == nil &&
+			plan.AfterMatch() == nil && plan.Having() == nil && len(plan.GroupBy()) == 0 && len(plan.ExtraAggregates()) == 0
+		return matchOptions{countOnly: countOnly}
+	}
+	limit, ok := plan.Limit()
+	return matchOptions{smallBatch: ok && limit <= 32 && plan.Offset() <= 32-limit}
+}
+
+func (e *execution) matchRows(start value, fragment *query.Expr, match query.Match, opts matchOptions, yield func(bindings, *repo.FragmentMembership) error) error {
 	if e.profile != nil {
 		defer e.measure(profileMatch)()
 		next := yield
@@ -41,7 +60,7 @@ func (e *execution) matchRows(start value, fragment *query.Expr, match query.Mat
 		return yield(bindings{start, nodeBinding(target)}, scope)
 	}
 	if match.Fixed != nil {
-		return e.fixedMatches(bindings{start}, scope, match.Fixed, func(row bindings) error {
+		return e.fixedMatchesBatched(bindings{start}, scope, match.Fixed, opts.smallBatch, func(row bindings) error {
 			return yield(row, scope)
 		})
 	}
@@ -51,10 +70,10 @@ func (e *execution) matchRows(start value, fragment *query.Expr, match query.Mat
 		}
 		// Positive-length paths check every reached node during expansion.
 		// For zero hops the start itself also occupies the target slot.
-		if match.MinDepth == 0 && match.Path.NodeType != nil {
+		if match.MinDepth == 0 && (match.Path.NodeType != nil || len(match.Path.NodeProperties) != 0) {
 			next := yield
 			yield = func(row bindings, scope *repo.FragmentMembership) error {
-				if row[1].GraphID == start.GraphID && (match.Reachability || len(row[2].Path.Edges) == 0) {
+				if row[1].GraphID == start.GraphID && (len(row) == 2 || len(row[2].Path.Edges) == 0) {
 					target := query.PatternFilter{Type: match.Path.NodeType, Properties: match.Path.NodeProperties}
 					if ok, err := e.matchesPatternFilter(start.GraphID, target); err != nil || !ok {
 						return err
@@ -71,7 +90,20 @@ func (e *execution) matchRows(start value, fragment *query.Expr, match query.Mat
 			return yield(bindings{start, nodeBinding(path.Nodes[len(path.Nodes)-1]), {Cell: Cell{Type: query.TYPE_PATH, Path: path}}}, scope)
 		}
 		if match.Path.Mode == "SHORTEST" || match.Path.Mode == "ALL SHORTEST" {
-			return traversal.shortest(output)
+			if opts.countOnly {
+				// Simple shortest paths never revisit their start. Only a zero-hop
+				// result can therefore enter the start-as-target check above.
+				row := bindings{start, {}}
+				count := func(id graphid.GraphID) error {
+					row[1] = nodeBinding(id)
+					return yield(row, scope)
+				}
+				if traversal.unitCount() {
+					return traversal.reachable(count)
+				}
+				return traversal.shortest(nil, count)
+			}
+			return traversal.shortest(output, nil)
 		}
 		return traversal.enumerate(output)
 	}
@@ -83,7 +115,7 @@ func (e *execution) matchRows(start value, fragment *query.Expr, match query.Mat
 	if match.Reachability {
 		return e.reachable(start.GraphID, scope, match.MaxDepth, emit)
 	}
-	return e.outgoing(start.GraphID, scope, func(_ uint64, target graphid.GraphID) error { return emit(target) })
+	return e.adjacentBatched(start.GraphID, false, scope, opts.smallBatch, func(_ uint64, target graphid.GraphID) error { return emit(target) })
 }
 
 func (e *execution) included(check func(uint64) (bool, error), id uint64) (bool, error) {
@@ -125,9 +157,11 @@ func (e *execution) acyclicPaths(start graphid.GraphID, scope *repo.FragmentMemb
 			active[target] = true
 			path.Nodes = append(path.Nodes, target)
 			path.Edges = append(path.Edges, edge)
+			path.Reversed = append(path.Reversed, false)
 			err = walk(target)
 			path.Nodes = path.Nodes[:depth+1]
 			path.Edges = path.Edges[:depth]
+			path.Reversed = path.Reversed[:depth]
 			delete(active, target)
 			return err
 		})
@@ -185,11 +219,16 @@ func (e *execution) outgoing(origin graphid.GraphID, scope *repo.FragmentMembers
 }
 
 func (e *execution) adjacent(origin graphid.GraphID, incoming bool, scope *repo.FragmentMembership, yield func(uint64, graphid.GraphID) error) error {
-	batch := adjacentBatch{readEdges: e.db.EdgeRepo.ReadAdjacentNodes, readNodes: e.db.ReadValidNodeIDs}
+	return e.adjacentBatched(origin, incoming, scope, false, yield)
+}
+
+func (e *execution) adjacentBatched(origin graphid.GraphID, incoming bool, scope *repo.FragmentMembership, small bool, yield func(uint64, graphid.GraphID) error) error {
+	batch := adjacentBatch{small: small, readEdges: e.db.EdgeRepo.ReadAdjacentNodes, readNodes: e.db.ReadValidNodeIDs}
 	return e.visitAdjacent(&batch, origin, incoming, scope, nil, yield)
 }
 
 type adjacentBatch struct {
+	small         bool
 	edges, nodes  []uint64
 	targets       adjacencyMap[graphid.GraphID]
 	found         adjacencyMap[bool]
@@ -218,6 +257,12 @@ func (m *adjacencyMap[T]) reset(size int) map[uint64]T {
 
 func (e *execution) visitAdjacent(batch *adjacentBatch, origin graphid.GraphID, incoming bool, scope *repo.FragmentMembership, skipValidated func(graphid.GraphID) bool, yield func(uint64, graphid.GraphID) error) error {
 	batch.edges = batch.edges[:0]
+	size := memberBatchSize
+	if batch.small {
+		// A filter can reject every neighbour. Grow to normal throughput if
+		// the consumer requests more rows after the first small batch.
+		size = min(size, 16)
+	}
 	visit := func(id uint64) error {
 		if e.view != nil && e.view.blockedTraversal[id] {
 			return nil
@@ -232,7 +277,8 @@ func (e *execution) visitAdjacent(batch *adjacentBatch, origin graphid.GraphID, 
 			}
 		}
 		batch.edges = append(batch.edges, id)
-		if len(batch.edges) == memberBatchSize {
+		if len(batch.edges) == size {
+			size = min(memberBatchSize, 2*size)
 			err := e.expandBatch(origin, incoming, scope, batch, skipValidated, yield)
 			batch.edges = batch.edges[:0]
 			return err

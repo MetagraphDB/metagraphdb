@@ -1,5 +1,9 @@
 // Russian is the source locale. Keep query results, credentials and editor input verbatim.
 const english = {
+  "Направление ребра неизвестно": "Unknown edge direction",
+  "Противоречивые данные о рёбрах": "Inconsistent edge data",
+  "GraphML недоступен. Рёбер без направления: ": "Cannot export GraphML. Edges with unknown direction: ",
+  ". Добавьте объекты рёбер в результат запроса.": ". Include edge objects in the query result.",
   "Вся структура": "Full graph",
   "Группы узлов": "Node groups",
   "Соседи участников": "Neighbors of members",

@@ -45,7 +45,7 @@ func testSnapshotWaitsForWAL(t *testing.T, replicated bool) {
 	defer db.Close()
 	defer releaseSync()
 	if replicated {
-		if err := db.openReplication(replicationOpts(config.Master), "keys"); err != nil {
+		if err := db.openReplication(replicationOpts(config.Master), "keys", false); err != nil {
 			t.Fatal(err)
 		}
 	}

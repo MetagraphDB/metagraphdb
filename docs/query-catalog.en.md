@@ -69,7 +69,7 @@ The body starts with `FROM` or a [typed MATCH](query-types.en.md#finding-an-edge
 
 The server stores the query text and runs it on the calling query's snapshot each time the view is read. Each view row becomes a map keyed by column name. The outer query can access these keys. Internal bindings remain local to the view.
 
-An outer `LIMIT` does not cap the size of the intermediate result. For large selections, put a filter or row limit in the view definition itself.
+A plain view that only projects node or edge IDs without filtering or ordering can stream one row at a time. An outer `LIMIT` can end that scan early. Unvisited records are not checked. For views with computed expressions, joins, grouping or sorting an outer `LIMIT` does not bound the intermediate result.
 
 ```text
 CREATE VIEW amounts AS
@@ -175,7 +175,13 @@ WHERE n.kind = 'item' REQUIRE n.qty TYPE int
 
 The server checks uniqueness among objects that pass `WHERE`. Values of different types are distinct, such as the number 1 and the string `'1'`. Missing fields and explicit NULL values are excluded from the comparison.
 
-When `UNIQUE` is present, the server serializes write requests. It checks uniqueness against the final state by scanning all entities of the kind being modified. The server checks each named constraint independently. Two `UNIQUE` rules on two fields require each field to be unique on its own.
+Creating `UNIQUE` builds a property index over all entities of that kind. Multiple rules on the same property share this index. A write updates the affected owners in the same batch, checks candidates within each rule's scope and holds value locks until the transaction ends. A swap within a single `WRITE` is allowed when the final state satisfies all rules. Two rules on different properties enforce uniqueness independently.
+
+An equality lookup in `MERGE` sees intermediate changes. A lookup with two visible matching objects fails even if a later step would have resolved the ambiguity. A simple property equality filter in `WHERE` can use this index for IDs, other projected fields, and `COUNT(*)`. Ranges and reads requiring access projections retain their scan path.
+
+**Existing data.** The first write with legacy constraints builds missing indexes and validates the final graph in full. A direct graph mutation through the repository invalidates index readiness atomically. Reads fall back to scanning until indexes are rebuilt. Allow enough time and batch space for installation and rebuilding. Schedule these operations off peak. Exceeding a budget or the replication size limit aborts the entire transaction.
+
+The first installation adds `/property-index-v1` to the directory format marker. Older binaries cannot open that directory, even after the last rule is dropped. Back up the database and upgrade all replicas first. Rolling back requires a compatible copy with subsequent changes accounted for.
 
 ```text
 CREATE CONSTRAINT distinct_title ON NODE AS n

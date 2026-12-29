@@ -29,6 +29,18 @@ func (db *PebbleDB) WithProjection(ctx context.Context, parent *PebbleView, run 
 	if parent.batch == nil {
 		return errors.New("projection requires a bound writer")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if parent.err != nil {
+		return parent.err
+	}
+	// Buffered member changes (including deletions) are not yet part of
+	// parent.batch. Materialize them privately before copying the batch.
+	// No commit, position advance or lock release occurs at this point.
+	if err := parent.flushMemberBlocks(0, nil); err != nil {
+		return err
+	}
 	b := db.handle.NewIndexedBatch()
 	defer b.Close()
 	if err := b.Apply(parent.batch, nil); err != nil {

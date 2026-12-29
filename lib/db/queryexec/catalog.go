@@ -16,7 +16,6 @@ import (
 )
 
 var catalogKey = metastore.MetastoreKey{Keys: []string{"mdb", "query", "catalog"}}
-var uniqueWriterKey = metastore.MetastoreKey{Keys: []string{"mdb", "query", "unique-writer"}}
 var ErrCatalogChanged = errors.New("каталог изменился во время запроса, повторите запрос")
 
 // Definitions are stored in creation order. Recompiling in that order allows
@@ -157,8 +156,8 @@ func catalogRules(entry query.CatalogCommand, limits config.QueryLimits) ([]*que
 }
 
 // Retrieve holds the shared catalog key until commit. Schema changes take
-// its exclusive lock before checking existing rows. Only UNIQUE requires
-// mutual exclusion between writers because its check scans the final batch.
+// its exclusive lock before checking existing rows. UNIQUE serializes only
+// writers of the same value ranges once the index is installed.
 func (e *execution) lockConstraints(plan *query.Plan) ([]*query.Constraint, error) {
 	c, err := loadCatalog(e.db)
 	if err != nil {
@@ -168,7 +167,7 @@ func (e *execution) lockConstraints(plan *query.Plan) ([]*query.Constraint, erro
 		return nil, ErrCatalogChanged
 	}
 	var all []*query.Constraint
-	unique := false
+
 	for _, entry := range c.Entries {
 		if err := e.ctx.Err(); err != nil {
 			return nil, err
@@ -184,14 +183,8 @@ func (e *execution) lockConstraints(plan *query.Plan) ([]*query.Constraint, erro
 			e.activeTypeIDs[entry.TypeID] = true
 		}
 		all = append(all, rules...)
-		for _, rule := range rules {
-			unique = unique || rule.Unique
-		}
 	}
-	if unique {
-		err = e.db.Metastore.LockForUpdate(uniqueWriterKey)
-	}
-	return all, err
+	return all, e.prepareIndexes(all)
 }
 
 func ExecuteCatalog(ctx context.Context, db *database.MetagraphDb, cmd *query.CatalogCommand, check func(Result) error) error {
@@ -240,6 +233,8 @@ func ExecuteCatalog(ctx context.Context, db *database.MetagraphDb, cmd *query.Ca
 		index := slices.IndexFunc(c.Entries, func(x query.CatalogCommand) bool {
 			return (x.Name == cmd.Name || sec.Current(ctx) != nil && fullName(x.Name) == fullName(cmd.Name)) && x.Object == cmd.Object
 		})
+		builder := execution{ctx: ctx, db: tx, workBudget: tx.Config.Query.Effective().WorkBudget}
+		var droppedUnique bool
 		if cmd.Action == "CREATE" {
 			if index >= 0 {
 				return fmt.Errorf("%w: имя %s занято", ErrPrecondition, cmd.Name)
@@ -261,7 +256,7 @@ func ExecuteCatalog(ctx context.Context, db *database.MetagraphDb, cmd *query.Ca
 				// re-creation with the same name. Avoid scanning unrelated data.
 				if !rules[0].Explicit {
 					entry.TypeID = 0
-					if err = ValidateConstraints(ctx, tx, rules); err != nil {
+					if err = builder.validateConstraints(rules); err != nil {
 						return err
 					}
 				}
@@ -271,6 +266,11 @@ func ExecuteCatalog(ctx context.Context, db *database.MetagraphDb, cmd *query.Ca
 			if index < 0 {
 				return fmt.Errorf("%w: %s", ErrWriteTarget, cmd.Name)
 			}
+			oldRules, err := catalogRules(c.Entries[index], tx.Config.Query.Effective())
+			if err != nil {
+				return err
+			}
+			droppedUnique = len(indexDefinitions(oldRules)) > 0
 			c.Entries = slices.Delete(c.Entries, index, index+1)
 		}
 		if _, err = c.compile(ctx, tx, nil); err != nil {
@@ -278,6 +278,44 @@ func ExecuteCatalog(ctx context.Context, db *database.MetagraphDb, cmd *query.Ca
 				return fmt.Errorf("%w: от %s зависят другие определения", ErrPrecondition, cmd.Name)
 			}
 			return err
+		}
+		if cmd.Object == "CONSTRAINT" || cmd.Object == "TYPE" {
+			var rules []*query.Constraint
+			for _, entry := range c.Entries {
+				rr, err := catalogRules(entry, tx.Config.Query.Effective())
+				if err != nil {
+					return err
+				}
+				rules = append(rules, rr...)
+			}
+			current, err := builder.loadIndexes()
+			if err != nil {
+				return err
+			}
+			var previous []indexedProperty
+			if current != nil {
+				previous = current.props
+			}
+			if !slices.Equal(previous, indexDefinitions(rules)) || current == nil && droppedUnique {
+				if current == nil {
+					// A legacy directory or a lower-level write requires a full check.
+					prior := rules
+					if cmd.Action == "CREATE" {
+						// The new definition has already been checked on this snapshot.
+						rr, err := catalogRules(c.Entries[len(c.Entries)-1], tx.Config.Query.Effective())
+						if err != nil {
+							return err
+						}
+						prior = rules[:len(rules)-len(rr)]
+					}
+					if err := builder.validateConstraints(prior); err != nil {
+						return err
+					}
+				}
+				if err := builder.rebuildIndexes(rules); err != nil {
+					return err
+				}
+			}
 		}
 		c.Version++
 		data, err := json.Marshal(c)

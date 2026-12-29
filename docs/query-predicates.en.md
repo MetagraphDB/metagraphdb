@@ -104,6 +104,8 @@ comparison = scalar ( "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" ) scalar
 
 Both sides accept scalar expressions. A comparison involving NULL, including `NULL = NULL`, evaluates to unknown. To compare objects, use their identifiers, as in `a._id <> b._id`. Rewrite chained comparisons such as `1 < x < 5` as `1 < x AND x < 5`.
 
+If a dynamic field evaluates to a list, map, path or object, a scalar comparison returns `InvalidArgument`. This includes compared elements of `IN`, `BETWEEN` bounds, `NULLIF`, `MIN`, `MAX` and `ORDER BY` keys. The right-hand container of `IN` can still be a list. Unused branches remain unevaluated.
+
 The operand types must match. If the types are known in advance, a mismatch causes a compile-time error, as in `6 = decimal(6)`. If a property's type is determined at read time, a mismatch yields unknown. To compare Int64 and Decimal, explicitly convert both numbers to a common type.
 
 ```text

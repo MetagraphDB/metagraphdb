@@ -13,7 +13,7 @@ func (p *Plan) OrderedEntityScan() (graphid.EntityType, *Expr, bool) {
 	if p.HasStages() {
 		return 0, nil, false
 	}
-	if p.aggregate || p.distinct || len(p.order) != 1 || p.order[0].Descending || !isBindingID(p.order[0].Expr, 0) ||
+	if p.aggregate || p.DistinctRows() || len(p.order) != 1 || !isBindingID(p.order[0].Expr, 0) ||
 		p.hasMatch || p.fragmentRows != nil {
 		return 0, nil, false
 	}
@@ -33,27 +33,31 @@ func (p *Plan) OrderedEntityScan() (graphid.EntityType, *Expr, bool) {
 	default:
 		return 0, nil, false
 	}
-	return kind, entityLowerBound(p.BeforeMatch()), true
+	return kind, entityBound(p.BeforeMatch(), p.order[0].Descending), true
 }
 
-func entityLowerBound(filter *Predicate) *Expr {
+func entityBound(filter *Predicate, reverse bool) *Expr {
 	if filter == nil {
 		return nil
 	}
+	after, before := PRED_GREATER, PRED_LESS
+	if reverse {
+		after, before = before, after
+	}
 	switch filter.Op {
-	case PRED_GREATER:
+	case after:
 		if isBindingID(filter.Left, 0) && fixedGraphID(filter.Right) {
 			return filter.Right
 		}
-	case PRED_LESS:
+	case before:
 		if isBindingID(filter.Right, 0) && fixedGraphID(filter.Left) {
 			return filter.Left
 		}
 	case PRED_AND:
 		var bound *Expr
 		for _, term := range filter.Terms {
-			other := entityLowerBound(term)
-			if other != nil && (bound == nil || graphid.Less(bound.id, other.id)) {
+			other := entityBound(term, reverse)
+			if other != nil && (bound == nil || graphid.Less(bound.id, other.id) != reverse) {
 				bound = other
 			}
 		}

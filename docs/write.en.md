@@ -492,3 +492,22 @@ WRITE FOR r IN $rows {
 The server checks [constraints](query-catalog.en.md#property-constraints) and response size before commit. If the last command fails or the response exceeds the limit, the server also rolls back earlier changes. If the client disconnects or times out before receiving confirmation, check the database state first. Retrying `CREATE` blindly can produce duplicates. If you split a batch, each part commits separately.
 
 [Selection-based writes and edge operations](query-writes.en.md) · [Transactions and retries](transactions.en.md) · [MDB Query reference](query.en.md)
+
+## Write timing
+
+Set gRPC request metadata `metagraph-write-timing` to `1` for a successful commit breakdown. Trailer names start with `metagraph-write-`. Fields ending in `-ns` contain integer nanoseconds.
+
+| Suffix | Interval |
+| --- | --- |
+| `attempts` | Number of storage write attempts |
+| `storage-ns` | Total time in storage, including retries and cleanup |
+| `execute-ns` | Transaction body, including lock acquisition |
+| `finalize-ns` | Final checks and flushing pending updates into the batch |
+| `publication-ns` | Publication, including queueing and sync completion |
+| `admission-wait-ns` | Portion of publication spent waiting for group admission |
+| `release-ns` | Releasing locks |
+| `release-wait-ns` | Portion of release spent waiting for the lock table mutex |
+
+The existing `commit-ns` and `commit-wait-ns` fields remain available. In standalone mode they describe Pebble commit time and the wait included in it. On a primary the first covers the entire coordinator call, the second is zero. Sum only execute, finalize, publication and release to avoid double counting. RPC duration also includes query parsing and transport.
+
+New snapshots wait for WAL acknowledgement during a commit. If at least four readers were waiting at publication and more writes are queued, the server allows extra reads before starting the next group. Each waiting reader contributes up to 16 extra snapshots, capped at 256 total. A 2 ms timer ends the interval even if nobody claims the prepared snapshots. Actual latency depends on scheduling. An uncontended write proceeds without a timer. Standalone groups admit up to 32 batches and 8 MiB combined. A larger single batch runs alone.

@@ -158,7 +158,7 @@ func (e *execution) transformList(expr *query.Expr, items []Cell, row bindings) 
 			}
 			size := 4 + c.payloadBytes()
 			if c.Path != nil {
-				size += 10 * (len(c.Path.Nodes) + len(c.Path.Edges))
+				size += c.Path.minBytes()
 			}
 			if size > e.resultLimit()-used {
 				return &BudgetError{Reason: "response_projection_bytes", Operator: expr.Name(), Limit: e.resultLimit(), Used: used, Requested: size, Work: e.work}

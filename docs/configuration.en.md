@@ -41,7 +41,7 @@ A missing explicit `-config` file fails startup. With neither file nor flag, bui
 - **IDs.** Keep `machine_id` stable in 1–254. With `pebble_entity_id_keys: true` it becomes part of the directory format. External GraphIDs stay unchanged.
 - **Memory.** `pebble_cache_mib: 0` uses Pebble defaults. Cache size and batch threshold must be nonnegative. Allow extra memory for queries, snapshots and responses.
 - **Reset.** `clear_on_start: true` deletes data on every startup. Reserve it for disposable directories. Replication forbids it.
-- **Logging.** Use `info` or `debug` for diagnostics. Info logs configuration except security. In 5.6.1 [setupLogging](../cmd/main.go) closes the file on function return. Keep `logging.path: "-"` and capture stderr externally, e.g. `./build/out -config config.yaml 2>>server.log`.
+- **Logging.** Use `info` or `debug` for diagnostics. Info logs configuration except security. A file stays open in append mode until shutdown. Use `logging.path: "-"` for stderr.
 
 ## Query limits
 

@@ -169,3 +169,5 @@ RETURN n._id, n.name ORDER BY n._id LIMIT $size
 **Result** — `(node-3:1, Nizhny Novgorod)`.
 
 Each query gets a new snapshot. Inserts, deletions and changes to sort keys between pages can affect the results. For large offsets, a sort with `LIMIT` can retain up to `OFFSET + LIMIT` candidates, which count toward `query.sort_max_bytes`. With numeric primary keys, the server may use an ordered scan for a simple sort by ID. Use [EXPLAIN](query-profile.en.md#explain) to see the actual plan.
+
+With numeric primary keys a plain `ORDER BY n._id DESC` can scan backwards. A predicate such as `n._id < $before` supplies an exclusive upper bound. On ordinary keys the sort queue can retain packed IDs for an ID-only page. Deep offsets still require scanning records. Use the last ID returned when fetching consecutive pages.

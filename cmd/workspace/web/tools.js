@@ -347,23 +347,64 @@ const printable = (v) => {
   const data = displayValue(v);
   return data === null ? "NULL" : typeof data === "object" ? JSON.stringify(data) : String(data);
 };
+function compareDecimals(a, b) {
+  const split = (s) => {
+    const [integer, fraction = ""] = s.replace(/^[+-]/, "").split(".");
+    const whole = integer.replace(/^0+/, "");
+    const part = fraction.replace(/0+$/, "");
+    return { whole, part, negative: s.startsWith("-") && !!(whole || part) };
+  };
+  const x = split(a), y = split(b);
+  if (x.negative !== y.negative) return x.negative ? -1 : 1;
+  const order = x.whole.length - y.whole.length ||
+    compareNumbers(x.whole, y.whole) || compareNumbers(x.part, y.part);
+  return x.negative ? -order : order;
+}
+
+function compareNumbers(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+const textOrder = new Intl.Collator("ru", { numeric: true });
+function compareCells(a, b, dir) {
+  const x = Object.keys(a)[0] || "null", y = Object.keys(b)[0] || "null";
+  if (x === "null" || y === "null") return Number(x === "null") - Number(y === "null");
+  if (x !== y) return dir * compareNumbers(x, y);
+  switch (x) {
+    case "integer":
+    case "graphId":
+      return dir * compareNumbers(BigInt(a[x]), BigInt(b[y]));
+    case "decimalValue":
+      return dir * compareDecimals(a[x], b[y]);
+    case "floatValue":
+      return dir * compareNumbers(a[x], b[y]);
+    default:
+      return dir * textOrder.compare(printable(a), printable(b));
+  }
+}
+
+function sortedRows(items) {
+  if (!response.sort) return items;
+  const { i, dir } = response.sort;
+  // Stable sorting retains source order for equal values in both directions.
+  return items.slice().sort((a, b) => compareCells(a.values[i], b.values[i], dir));
+}
+
 function filteredRows() {
   const q = $("filterRows").value.toLowerCase();
   const rows = response.result.rows?.rows || [];
   const items = q
     ? rows.filter((row) => row.values.some((v) => printable(v).toLowerCase().includes(q)))
     : rows;
-  if (!response.sort) return items;
-  const { i, dir } = response.sort;
-  const compare = new Intl.Collator("ru", { numeric: true });
-  return items.slice().sort((a, b) => dir * compare.compare(printable(a.values[i]), printable(b.values[i])));
+  return sortedRows(items);
 }
 function setupColumns(grid) {
   [...grid.querySelectorAll("th")].slice(1).forEach((th, i) => {
     th.title = tr("Сортировка по столбцу");
     if (response.sort?.i === i) th.textContent += response.sort.dir > 0 ? " ↑" : " ↓";
     th.onclick = () => {
-      response.sort = { i, dir: response.sort?.i === i ? -response.sort.dir : 1 };
+      const dir = response.sort?.i === i ? response.sort.dir : 0;
+      response.sort = dir === -1 ? null : { i, dir: dir === 1 ? -1 : 1 };
       renderTable();
     };
   });
@@ -379,6 +420,11 @@ function delimited(delimiter, rows = filteredRows()) {
     .join("\r\n");
 }
 function graphXML() {
+  if (graph.invalidTopology) throw new Error(tr("Противоречивые данные о рёбрах"));
+  const unknown = [...graph.edges.values()].filter((e) => e.unknownDirection).length;
+  if (unknown)
+    throw new Error(tr("GraphML недоступен. Рёбер без направления: ") + unknown +
+      tr(". Добавьте объекты рёбер в результат запроса."));
   return (
     '<?xml version="1.0" encoding="UTF-8"?><graphml xmlns="http://graphml.graphdrawing.org/xmlns"><graph edgedefault="directed">' +
     [...graph.nodes.keys()].map((id) => '<node id="' + esc(id) + '"/>').join("") +
@@ -397,7 +443,15 @@ async function exportResult(type) {
   if (type === "CSV") return save("result.csv", "\ufeff" + delimited(","), "text/csv");
   if (type === "JSON")
     return save("result.json", JSON.stringify(response.result, null, 2), "application/json");
-  if (type === "GraphML") return save("graph.graphml", graphXML(), "application/graphml+xml");
+  if (type === "GraphML") {
+    let xml;
+    try {
+      xml = graphXML();
+    } catch (error) {
+      return alert(error.message);
+    }
+    return save("graph.graphml", xml, "application/graphml+xml");
+  }
   if (!graph.all.size || $("stage").hidden) return alert(tr("Сначала откройте граф."));
   const clone = svg.cloneNode(true);
   if (!overview.hidden) {
@@ -453,7 +507,7 @@ function setupTools() {
   $("filterRows").oninput = renderTable;
   $("copyRows").onclick = () =>
     navigator.clipboard.writeText(
-      delimited("\t", response.marked.size ? [...response.marked] : filteredRows()),
+      delimited("\t", response.marked.size ? sortedRows(response.result.rows.rows.filter((row) => response.marked.has(row))) : filteredRows()),
     );
   menus.bind(
     null,

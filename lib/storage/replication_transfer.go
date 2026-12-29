@@ -32,25 +32,6 @@ func graphKey(key []byte) bool {
 	return len(key) > 1 && key[0] >= PebbleNodes && key[0] <= PebbleMetadata
 }
 
-func encodeBatch(b *pebble.Batch) ([]byte, error) {
-	out := make([]byte, 0, b.Len())
-	rd := b.Reader()
-	for len(rd) != 0 {
-		kind, k, v, ok, err := rd.Next()
-		if err != nil {
-			return nil, err
-		}
-		if !ok || !graphKey(k) || (kind != pebble.InternalKeyKindSet && kind != pebble.InternalKeyKindDelete) {
-			return nil, ErrBadReplicationData
-		}
-		out = appendMutation(out, k, v, kind == pebble.InternalKeyKindDelete)
-	}
-	if len(out) > maxTransactionBytes {
-		return nil, ErrReplicationSize
-	}
-	return out, nil
-}
-
 // Transfer describes one complete transaction or one consistent bootstrap.
 type Transfer struct {
 	History        string
@@ -208,15 +189,20 @@ func (r *Replication) Receive(ctx context.Context, h Transfer, src io.Reader) er
 			return ErrBadReplicationData
 		}
 		size, err := binary.ReadUvarint(in)
-		if err != nil || size > maxTransactionBytes+1 {
+		if err != nil {
 			return ErrBadReplicationData
 		}
-		if size == 0 {
+		switch {
+		case size == attributeDeltaTag && !h.Snapshot && r.attributeDeltas && key[0] == PebbleAttributes:
+			err = db.applyAttributeDelta(in, b, key)
+		case size > maxTransactionBytes+1:
+			return ErrBadReplicationData
+		case size == 0:
 			if h.Snapshot {
 				return ErrBadReplicationData
 			}
 			err = b.Delete(key, nil)
-		} else {
+		default:
 			size--
 			if cap(value) < int(size) {
 				value = make([]byte, size)
@@ -224,6 +210,12 @@ func (r *Replication) Receive(ctx context.Context, h Transfer, src io.Reader) er
 			value = value[:size]
 			if _, err = io.ReadFull(in, value); err != nil {
 				return err
+			}
+			if key[0] == PebbleMetadata && string(key[1:]) == PropertyIndexReady && !s.Indexed {
+				if err = b.Set(layoutKey, []byte(db.indexedLayout), nil); err != nil {
+					return err
+				}
+				s.Indexed = true
 			}
 			err = b.Set(key, value, nil)
 		}

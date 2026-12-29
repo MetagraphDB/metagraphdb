@@ -246,7 +246,7 @@ func (e *execution) copyEntity(id graphid.GraphID, step query.WriteStep, resolve
 	return owner.GraphId(), err
 }
 
-// MERGE uses a transaction-protected full scan. A duplicate is ambiguous and
+// MERGE uses transaction-protected candidates. A duplicate is ambiguous and
 // fails the block. Other commands remain free to create equal attributes.
 func (e *execution) mergeEntity(step query.WriteStep, slots bindings, resolve func(query.EntityRef) graphid.GraphID, budget *writeBudget) (entities.MetaEntity, error) {
 	typ, v, err := e.writeAttributeValue(step.Value, slots)
@@ -273,7 +273,15 @@ func (e *execution) mergeEntity(step query.WriteStep, slots bindings, resolve fu
 		}
 	}
 	var found graphid.GraphID
-	err = e.db.VisitQueryEntities(kind, func(id graphid.GraphID) error {
+	if m := e.mergeLookup; m != nil && kind == graphid.ENTITY_TYPE_EDGE {
+		// A scan intentionally skips properties on unrelated endpoints.
+		if m.candidates == nil {
+			m.from, m.to = from, to
+		} else if m.from != from || m.to != to {
+			e.mergeLookup = nil
+		}
+	}
+	err = e.visitMergeCandidates(step, kind, key, func(id graphid.GraphID) error {
 		if err := e.charge(); err != nil {
 			return err
 		}
@@ -292,6 +300,9 @@ func (e *execution) mergeEntity(step query.WriteStep, slots bindings, resolve fu
 		existing, err := e.readAttribute(id, step.Attribute, true)
 		if err != nil {
 			return err
+		}
+		if m := e.mergeLookup; m != nil && m.building {
+			e.rememberMergeCandidate(existing.Cell, id)
 		}
 		if existing.Null || existing.Type != key.Type || compareSortCells(existing.Cell, key) != 0 {
 			return nil
@@ -336,5 +347,9 @@ func (e *execution) mergeEntity(step query.WriteStep, slots bindings, resolve fu
 		id := owner.GraphId()
 		e.guard.initial[id] = append(e.guard.initial[id], step.Attribute)
 	}
-	return owner, writeAttributeError(e.db.NewAttributeWriter(owner).Set(step.Attribute, typ, v))
+	if err := e.db.NewAttributeWriter(owner).Set(step.Attribute, typ, v); err != nil {
+		return nil, writeAttributeError(err)
+	}
+	e.rememberMergeCandidate(key, owner.GraphId())
+	return owner, nil
 }

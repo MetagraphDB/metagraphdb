@@ -204,6 +204,20 @@ func TestAllShortestPathsReference(t *testing.T) {
 			if weighted {
 				weight = "WEIGHT BY cost"
 			}
+			// COUNT(*) may choose the unit-cost frontier only for SHORTEST
+			// with a lower bound of zero or one. Check both modes against
+			// simple path enumeration, including ties, cycles and self-loops.
+			numPaths := 0
+			for _, best := range want {
+				numPaths += len(best.paths)
+			}
+			for mode, expected := range map[string]int{"SHORTEST": len(want), "ALL SHORTEST": numPaths} {
+				q := fmt.Sprintf("FROM NODE('node-1:1') AS n MATCH p = %s (n)-->{%d,%d}(m) %s RETURN COUNT(*) AS c", mode, minimum, maximum, weight)
+				result := scalarQuery(t, client, q, nil)
+				if len(result) != 1 || result[0].Values[0].GetInteger() != int64(expected) {
+					t.Fatalf("%s: %v want %d", q, result, expected)
+				}
+			}
 			query := fmt.Sprintf("FROM NODE('node-1:1') AS n MATCH p = ALL SHORTEST (n)-->{%d,%d}(m) %s RETURN m._id, p, COST(p) AS total", minimum, maximum, weight)
 			rows := scalarQuery(t, client, query, nil)
 			for _, row := range rows {

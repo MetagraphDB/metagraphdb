@@ -12,6 +12,14 @@ import (
 	"metagraph-db/lib/query"
 )
 
+func (p *Path) clone() *Path {
+	return &Path{Cost: p.Cost, Nodes: slices.Clone(p.Nodes), Edges: slices.Clone(p.Edges), Reversed: slices.Clone(p.Reversed)}
+}
+
+func (p *Path) minBytes() int {
+	return 10*(len(p.Nodes)+len(p.Edges)) + len(p.Reversed)
+}
+
 type pathTraversal struct {
 	*execution
 	start value
@@ -19,8 +27,9 @@ type pathTraversal struct {
 	match query.Match
 }
 
-func (t *pathTraversal) expand(from graphid.GraphID, visit func(graphid.GraphID, graphid.GraphID) error) error {
+func (t *pathTraversal) expand(from graphid.GraphID, visit func(graphid.GraphID, graphid.GraphID, bool) error) error {
 	o := t.match.Path
+	incoming := o.Incoming
 	step := func(raw uint64, target graphid.GraphID) error {
 		edge, err := graphid.Unmarshall(raw)
 		if err != nil {
@@ -38,11 +47,12 @@ func (t *pathTraversal) expand(from graphid.GraphID, visit func(graphid.GraphID,
 				return err
 			}
 		}
-		return visit(edge, target)
+		return visit(edge, target, incoming && from != target)
 	}
 	if err := t.adjacent(from, o.Incoming, t.scope, step); err != nil || !o.Both {
 		return err
 	}
+	incoming = true
 	return t.adjacent(from, true, t.scope, func(raw uint64, target graphid.GraphID) error {
 		// A loop was already encountered in the outgoing adjacency.
 		if target == from {
@@ -52,21 +62,72 @@ func (t *pathTraversal) expand(from graphid.GraphID, visit func(graphid.GraphID,
 	})
 }
 
+// With unit weights, one shortest simple path exists for every reachable
+// non-start vertex. Deleting a cycle cannot exceed the upper hop bound or
+// violate a lower bound <= 1. Only COUNT(*) can discard the path and all
+// tie ordering. Keep the general search for any path-dependent semantics.
+func (t *pathTraversal) unitCount() bool {
+	m, o := t.match, t.match.Path
+	return o.Mode == "SHORTEST" && o.Weight == "" && m.MinDepth <= 1 &&
+		t.scope == nil && !o.Incoming && !o.Both && o.Each == nil &&
+		o.NodeType == nil && o.EdgeType == nil && len(o.NodeProperties)+len(o.EdgeProperties) == 0
+}
+
 func (t *pathTraversal) reachable(yield func(graphid.GraphID) error) error {
-	if err := yield(t.start.GraphID); err != nil {
-		return err
+	// BoundedDijkstra's unit-cost COUNT(*) case can use the same FIFO
+	// traversal as WALK. Preserve its explicit memory and work limits.
+	shortest := t.match.Path.Mode == "SHORTEST"
+	const entryBytes = 32 // packed GraphID in the visited set
+	const idBytes = int(unsafe.Sizeof(graphid.GraphID{}))
+	limit := t.db.Config.Query.Effective().SortMaxBytes
+	used := entryBytes + idBytes
+	if shortest {
+		if used > limit {
+			return t.pathBudget(limit, 0, used)
+		}
+		if err := t.charge(); err != nil {
+			return err
+		}
 	}
-	seen := map[graphid.GraphID]bool{t.start.GraphID: true}
+	if t.match.MinDepth == 0 {
+		if err := yield(t.start.GraphID); err != nil {
+			return err
+		}
+	}
+	seen := map[uint64]struct{}{t.start.GraphID.Marshall(): {}}
 	frontier := []graphid.GraphID{t.start.GraphID}
 	var next []graphid.GraphID
 	for level := 0; level < t.match.MaxDepth && len(frontier) > 0; level++ {
+		more := level+1 < t.match.MaxDepth
 		for _, from := range frontier {
-			if err := t.expand(from, func(_ graphid.GraphID, target graphid.GraphID) error {
-				if seen[target] {
+			if err := t.expand(from, func(_ graphid.GraphID, target graphid.GraphID, _ bool) error {
+				id := target.Marshall()
+				if _, ok := seen[id]; ok {
 					return nil
 				}
-				seen[target] = true
-				next = append(next, target)
+				if shortest {
+					if err := t.charge(); err != nil {
+						return err
+					}
+					if entryBytes > limit-used {
+						return t.pathBudget(limit, used, entryBytes)
+					}
+					used += entryBytes
+					if more && len(next) == cap(next) {
+						grow := min(max(1, cap(next)/2), (limit-used)/idBytes)
+						if grow == 0 {
+							return t.pathBudget(limit, used, idBytes)
+						}
+						expanded := make([]graphid.GraphID, len(next), len(next)+grow)
+						copy(expanded, next)
+						next = expanded
+						used += grow * idBytes
+					}
+				}
+				seen[id] = struct{}{}
+				if more {
+					next = append(next, target)
+				}
 				return yield(target)
 			}); err != nil {
 				return err
@@ -95,7 +156,7 @@ func (t *pathTraversal) enumerate(yield func(*Path) error) error {
 		if closing || depth == m.MaxDepth {
 			return nil
 		}
-		return t.expand(from, func(edge, target graphid.GraphID) error {
+		return t.expand(from, func(edge, target graphid.GraphID, reversed bool) error {
 			if slices.Contains(path.Edges, edge) {
 				return nil
 			}
@@ -104,28 +165,60 @@ func (t *pathTraversal) enumerate(yield func(*Path) error) error {
 			}
 			path.Nodes = append(path.Nodes, target)
 			path.Edges = append(path.Edges, edge)
+			path.Reversed = append(path.Reversed, reversed)
 			err := walk(target)
 			path.Nodes = path.Nodes[:depth+1]
 			path.Edges = path.Edges[:depth]
+			path.Reversed = path.Reversed[:depth]
 			return err
 		})
 	}
 	return walk(t.start.GraphID)
 }
 
-// Queue entries own their slices. No mutation of a candidate can affect a
-// previously emitted route, including when the result is later sorted.
-type pathQueue []*Path
+// Each queue entry owns one reference. Children share the parent prefix
+// until the last descendant is retired. A slot on the free list uses parent
+// as its next link. Blocks never move, even while the heap grows.
+type pathPrefix struct {
+	parent     *pathPrefix
+	node, edge graphid.GraphID
+	cost       int64
+	hops, refs int
+	reversed   bool
+}
+
+func (p *pathPrefix) contains(id graphid.GraphID) bool {
+	for ; p != nil; p = p.parent {
+		if p.node == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *pathPrefix) materialize() *Path {
+	path := &Path{Cost: p.cost, Nodes: make([]graphid.GraphID, p.hops+1), Edges: make([]graphid.GraphID, p.hops), Reversed: make([]bool, p.hops)}
+	for ; p != nil; p = p.parent {
+		path.Nodes[p.hops] = p.node
+		if p.hops > 0 {
+			path.Edges[p.hops-1] = p.edge
+			path.Reversed[p.hops-1] = p.reversed
+		}
+	}
+	return path
+}
+
+type pathQueue []*pathPrefix
 
 func (q pathQueue) Len() int { return len(q) }
 func (q pathQueue) Less(i, j int) bool {
-	if q[i].Cost != q[j].Cost {
-		return q[i].Cost < q[j].Cost
+	if q[i].cost != q[j].cost {
+		return q[i].cost < q[j].cost
 	}
-	return len(q[i].Edges) < len(q[j].Edges)
+	return q[i].hops < q[j].hops
 }
 func (q pathQueue) Swap(i, j int) { q[i], q[j] = q[j], q[i] }
-func (q *pathQueue) Push(v any)   { *q = append(*q, v.(*Path)) }
+func (q *pathQueue) Push(v any)   { *q = append(*q, v.(*pathPrefix)) }
 func (q *pathQueue) Pop() any {
 	i := len(*q) - 1
 	p := (*q)[i]
@@ -134,90 +227,147 @@ func (q *pathQueue) Pop() any {
 	return p
 }
 
-func pathBytes(depth int) int {
-	return int(unsafe.Sizeof(Path{})) + 2*int(unsafe.Sizeof((*Path)(nil))) + (depth*2+1)*int(unsafe.Sizeof(graphid.GraphID{}))
+type pathFrontier struct {
+	traversal   *pathTraversal
+	queue       pathQueue
+	free        *pathPrefix
+	limit, used int
 }
 
-func (t *pathTraversal) shortest(yield func(*Path) error) error {
+func (f *pathFrontier) reserve(bytes int) error {
+	if bytes > f.limit-f.used {
+		return f.traversal.pathBudget(f.limit, f.used, bytes)
+	}
+	f.used += bytes
+	return nil
+}
+
+func (f *pathFrontier) enqueue(item pathPrefix) error {
+	const slot = int(unsafe.Sizeof(item))
+	const ptr = int(unsafe.Sizeof((*pathPrefix)(nil)))
+	if len(f.queue) == cap(f.queue) {
+		grow := min(max(1, cap(f.queue)/2), (f.limit-f.used)/ptr)
+		if err := f.reserve(max(grow, 1) * ptr); err != nil {
+			return err
+		}
+		next := make(pathQueue, len(f.queue), cap(f.queue)+grow)
+		copy(next, f.queue)
+		f.queue = next
+	}
+	if f.free == nil {
+		count := max(1, min(256, len(f.queue), (f.limit-f.used)/slot))
+		if err := f.reserve(count * slot); err != nil {
+			return err
+		}
+		block := make([]pathPrefix, count)
+		for i := range block {
+			block[i].parent = f.free
+			f.free = &block[i]
+		}
+	}
+	entry := f.free
+	f.free = entry.parent
+	*entry = item
+	entry.refs = 1
+	if entry.parent != nil {
+		entry.parent.refs++
+	}
+	heap.Push(&f.queue, entry)
+	return nil
+}
+
+func (f *pathFrontier) release(p *pathPrefix) {
+	for p != nil {
+		p.refs--
+		if p.refs != 0 {
+			return
+		}
+		parent := p.parent
+		p.parent = f.free
+		f.free = p
+		p = parent
+	}
+}
+
+func (t *pathTraversal) shortest(yield func(*Path) error, count func(graphid.GraphID) error) error {
 	m := t.match
 	all := m.Path.Mode == "ALL SHORTEST"
-	queue := pathQueue{&Path{Nodes: []graphid.GraphID{t.start.GraphID}}}
-	limit, used := t.db.Config.Query.Effective().SortMaxBytes, pathBytes(0)
+	f := pathFrontier{traversal: t, limit: t.db.Config.Query.Effective().SortMaxBytes}
+	if err := f.enqueue(pathPrefix{node: t.start.GraphID}); err != nil {
+		return err
+	}
 	type distance struct {
 		cost int64
 		hops int
 	}
 	best := make(map[graphid.GraphID]distance)
-	for len(queue) > 0 {
+	for len(f.queue) > 0 {
 		if err := t.charge(); err != nil {
 			return err
 		}
-		p := heap.Pop(&queue).(*Path)
-		hops := len(p.Edges)
-		used -= pathBytes(hops)
-		from := p.Nodes[hops]
+		p := heap.Pop(&f.queue).(*pathPrefix)
+		from, hops := p.node, p.hops
 		if hops >= m.MinDepth {
 			previous, found := best[from]
 			// A more expensive but shorter prefix can still reach additional
 			// nodes before the hop cap. A lower bound >1 can also invalidate
 			// a cheaper prefix, so in that case retain all simple prefixes.
-			if found && m.MinDepth <= 1 && previous.hops <= hops && (!all || previous.cost < p.Cost) {
+			if found && m.MinDepth <= 1 && previous.hops <= hops && (!all || previous.cost < p.cost) {
+				f.release(p)
 				continue
 			}
-			if !found || all && p.Cost == previous.cost {
+			if !found || all && p.cost == previous.cost {
 				if !found {
-					const entrySize = 64
-					if entrySize > limit-used {
-						return t.pathBudget(limit, used, entrySize)
+					if err := f.reserve(64); err != nil {
+						return err
 					}
-					used += entrySize
-					best[from] = distance{cost: p.Cost, hops: hops}
+					best[from] = distance{cost: p.cost, hops: hops}
 				}
-				if err := yield(p); err != nil {
-					return err
+				if count != nil {
+					if err := count(from); err != nil {
+						return err
+					}
+				} else {
+					size := int(unsafe.Sizeof(Path{})) + (2*hops+1)*int(unsafe.Sizeof(graphid.GraphID{})) + hops
+					if err := f.reserve(size); err != nil {
+						return err
+					}
+					if err := yield(p.materialize()); err != nil {
+						return err
+					}
+					f.used -= size // retained results are charged by their consumer
 				}
 			}
 		}
-		if hops >= m.MaxDepth {
-			continue
-		}
-		err := t.expand(from, func(edge, target graphid.GraphID) error {
-			if slices.Contains(p.Nodes, target) {
-				return nil
-			}
-			weight := int64(1)
-			if m.Path.Weight != "" {
-				v, err := t.readAttribute(edge, m.Path.Weight, false)
-				if err != nil {
-					return err
-				}
-				if v.Null {
+		if hops < m.MaxDepth {
+			err := t.expand(from, func(edge, target graphid.GraphID, reversed bool) error {
+				if p.contains(target) {
 					return nil
 				}
-				if v.Type != query.TYPE_INTEGER || v.Int64 < 0 {
-					return fmt.Errorf("%w: WEIGHT BY требует неотрицательный Int64", query.ErrConversion)
+				weight := int64(1)
+				if m.Path.Weight != "" {
+					v, err := t.readAttribute(edge, m.Path.Weight, false)
+					if err != nil {
+						return err
+					}
+					if v.Null {
+						return nil
+					}
+					if v.Type != query.TYPE_INTEGER || v.Int64 < 0 {
+						return fmt.Errorf("%w: WEIGHT BY требует неотрицательный Int64", query.ErrConversion)
+					}
+					weight = v.Int64
 				}
-				weight = v.Int64
+				if weight > math.MaxInt64-p.cost {
+					return fmt.Errorf("%w: переполнение стоимости пути", query.ErrConversion)
+				}
+				return f.enqueue(pathPrefix{parent: p, node: target, edge: edge, hops: hops + 1, cost: p.cost + weight, reversed: reversed})
+			})
+			if err != nil {
+				return err
 			}
-			if weight > math.MaxInt64-p.Cost {
-				return fmt.Errorf("%w: переполнение стоимости пути", query.ErrConversion)
-			}
-			size := pathBytes(hops + 1)
-			if size > limit-used {
-				return t.pathBudget(limit, used, size)
-			}
-			used += size
-			candidate := &Path{Cost: p.Cost + weight, Nodes: make([]graphid.GraphID, hops+2), Edges: make([]graphid.GraphID, hops+1)}
-			copy(candidate.Nodes, p.Nodes)
-			copy(candidate.Edges, p.Edges)
-			candidate.Nodes[hops+1] = target
-			candidate.Edges[hops] = edge
-			heap.Push(&queue, candidate)
-			return nil
-		})
-		if err != nil {
-			return err
 		}
+		f.release(p)
 	}
 	return nil
 }
@@ -268,7 +418,7 @@ func (e *execution) pathStage(s *query.PathStage, row bindings, emit func(bindin
 	if start.Null {
 		return nil
 	}
-	return e.matchRows(start, nil, s.Match, func(local bindings, _ *repo.FragmentMembership) error {
+	return e.matchRows(start, nil, s.Match, matchOptions{}, func(local bindings, _ *repo.FragmentMembership) error {
 		next := row
 		if s.BindTarget {
 			next = append(next, local[1])

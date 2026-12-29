@@ -10,13 +10,9 @@ import (
 	"metagraph-db/lib/query"
 )
 
-type containingFragment struct {
-	id    graphid.GraphID
-	depth int64
-}
-
 func (e *execution) containingFragments(entity graphid.GraphID, transitive bool, maxDepth int, yield func(value) error) error {
-	if !transitive {
+	// Both reverse index layouts enumerate each member ID once.
+	if !transitive || maxDepth == 1 {
 		return e.reverseMembership(entity, func(id graphid.GraphID) error {
 			if _, err := e.requiredFragment(id); err != nil {
 				return err
@@ -25,52 +21,43 @@ func (e *execution) containingFragments(entity graphid.GraphID, transitive bool,
 		})
 	}
 
-	// Breadth-first discovery assigns the shortest depth on the first visit.
-	var fragments []containingFragment
-	seen := make(map[graphid.GraphID]bool)
-	discover := func(id graphid.GraphID, depth int64) {
-		if seen[id] {
-			return
+	// Emit on first discovery in breadth-first order. Only owners whose
+	// parents can still be reached belong in the next frontier.
+	const fragmentBytes = 80 // seen entry and space for both frontiers
+	limit := e.db.Config.Query.Effective().SortMaxBytes
+	seen := make(map[graphid.GraphID]struct{})
+	frontier := []graphid.GraphID{entity}
+	var next []graphid.GraphID
+	for depth := 1; len(frontier) > 0; depth++ {
+		for _, owner := range frontier {
+			err := e.reverseMembership(owner, func(id graphid.GraphID) error {
+				if _, ok := seen[id]; ok {
+					return nil
+				}
+				if len(seen) >= limit/fragmentBytes {
+					return &BudgetError{Reason: "sort_memory_bytes", Operator: "containing_fragments", Limit: limit, Used: len(seen) * fragmentBytes, Requested: fragmentBytes, Work: e.work}
+				}
+				seen[id] = struct{}{}
+				fragment, err := e.requiredFragment(id)
+				if err != nil {
+					return err
+				}
+				if maxDepth == 0 || depth < maxDepth {
+					assigned := fragment.GetAssignedEntityId()
+					if !assigned.Undefined() {
+						if err := e.checkFragmentAssignment(assigned, fragment.Id); err != nil {
+							return err
+						}
+						next = append(next, assigned)
+					}
+				}
+				return yield(containingValue(id, int64(depth)))
+			})
+			if err != nil {
+				return err
+			}
 		}
-		seen[id] = true
-		fragments = append(fragments, containingFragment{id: id, depth: depth})
-	}
-	if err := e.reverseMembership(entity, func(id graphid.GraphID) error {
-		discover(id, 1)
-		return nil
-	}); err != nil {
-		return err
-	}
-	for i := 0; i < len(fragments); i++ {
-		found := fragments[i]
-		fragment, err := e.requiredFragment(found.id)
-		if err != nil {
-			return err
-		}
-		if maxDepth > 0 && found.depth >= int64(maxDepth) {
-			continue
-		}
-		assigned := fragment.GetAssignedEntityId()
-		if assigned.Undefined() {
-			continue
-		}
-		if err := e.checkFragmentAssignment(assigned, fragment.Id); err != nil {
-			return err
-		}
-		if err := e.reverseMembership(assigned, func(id graphid.GraphID) error {
-			discover(id, found.depth+1)
-			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	for _, fragment := range fragments {
-		if err := e.ctx.Err(); err != nil {
-			return err
-		}
-		if err := yield(containingValue(fragment.id, fragment.depth)); err != nil {
-			return err
-		}
+		frontier, next = next, frontier[:0]
 	}
 	return nil
 }

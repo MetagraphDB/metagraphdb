@@ -8,6 +8,17 @@ import (
 	"metagraph-db/lib/query"
 )
 
+// Dynamic fields can hold values that would be rejected as literals by
+// the compiler. Never compare a container through its empty String field.
+func scalarOperands(op string, values ...Cell) error {
+	for _, v := range values {
+		if !v.Null && !v.Type.IsScalar() {
+			return calculationError(op, "ожидается скалярное значение")
+		}
+	}
+	return nil
+}
+
 type truth uint8
 
 const (
@@ -44,6 +55,9 @@ func (e *execution) testPredicate(p *query.Predicate, row bindings, scope *repo.
 	case query.PRED_INT_RANGE:
 		low, high := p.Terms[0], p.Terms[1]
 		v, err := e.scalar(low.Left, row)
+		if err == nil {
+			err = scalarOperands("BETWEEN", v.Cell)
+		}
 		if err != nil || v.Null || v.Type != query.TYPE_INTEGER {
 			return unknown, err
 		}
@@ -112,6 +126,9 @@ func (e *execution) testPredicate(p *query.Predicate, row bindings, scope *repo.
 			if err != nil {
 				return unknown, err
 			}
+			if err := scalarOperands("BETWEEN", left.Cell, bound.Cell); err != nil {
+				return unknown, err
+			}
 			if left.Null || bound.Null || left.Type != bound.Type {
 				result = unknown
 			} else if compareOrder(op, compareSortCells(left.Cell, bound.Cell)) == no {
@@ -122,6 +139,9 @@ func (e *execution) testPredicate(p *query.Predicate, row bindings, scope *repo.
 	}
 	right, err := e.scalar(p.Right, row)
 	if err != nil {
+		return unknown, err
+	}
+	if err := scalarOperands("сравнение", left.Cell, right.Cell); err != nil {
 		return unknown, err
 	}
 	if left.Null || right.Null || left.Type != right.Type {
@@ -152,6 +172,9 @@ func (e *execution) testPredicate(p *query.Predicate, row bindings, scope *repo.
 // A successful comparison wins over unknown. If no item matches,
 // NOT IN must propagate any unknown comparison rather than return true.
 func (e *execution) inValues(p *query.Predicate, row bindings, left Cell) (truth, error) {
+	if err := scalarOperands("IN", left); err != nil {
+		return unknown, err
+	}
 	var items []Cell
 	size := len(p.Values)
 	if p.Right != nil {
@@ -179,6 +202,9 @@ func (e *execution) inValues(p *query.Predicate, row bindings, left Cell) (truth
 				return unknown, err
 			}
 			item = v.Cell
+		}
+		if err := scalarOperands("IN", item); err != nil {
+			return unknown, err
 		}
 		if left.Null || item.Null || left.Type != item.Type {
 			result = unknown

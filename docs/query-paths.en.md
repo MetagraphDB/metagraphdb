@@ -113,6 +113,8 @@ RETURN COUNT(*) AS cycles
 
 When multiple paths tie for minimum cost, `SHORTEST` returns one of them. Use `ALL SHORTEST` to compare the alternatives and specify your own ordering.
 
+For a plain `RETURN COUNT(*)` over outgoing `SHORTEST` paths with no weights or extra filters and a lower bound of 0 or 1, breadth-first traversal suffices. Each reachable target counts once. The starting node counts only when the lower bound is 0. In other cases the search stores shared prefixes and reconstructs the steps on demand.
+
 ```text
 FROM NODE AS a WHERE a.name = 'Moscow'
 MATCH p = SHORTEST PATH (a)-->(b)
@@ -216,7 +218,7 @@ ORDER BY hops
 
 Each function takes one path. A missing path after `OPTIONAL MATCH` yields NULL. The edge at position i in `EDGES(p)` connects the nodes at positions i and i+1 in `NODES(p)`. When traversed in reverse, the edge points in the opposite direction. In a cycle, the first and last node IDs are identical.
 
-The [gRPC API](grpc.en.md) represents `p` as a `QueryPath` with fields `node_ids` and `edge_ids`. Return the cost in a separate column. The path itself has no `_id` field.
+The [gRPC API](grpc.en.md) represents `p` as a `QueryPath` with fields `node_ids` and `edge_ids`. Each step in `directions` is `FORWARD` along the stored edge or `REVERSE` against it. Return the cost in a separate column. The path itself has no `_id` field.
 
 ```text
 FROM NODE AS a WHERE a.name = 'Moscow'
