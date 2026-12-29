@@ -12,6 +12,7 @@ func (e *execution) pipeline(plan *query.Plan, yield func(bindings) error) func(
 	if len(stages) == 0 && !plan.BindDepth() {
 		return yield
 	}
+	opts := matchOptionsFor(plan)
 	// Cache only CALL plans that never refer to the outer row.
 	calls := make(map[*query.Plan]Result)
 	retained := 0
@@ -38,7 +39,7 @@ func (e *execution) pipeline(plan *query.Plan, yield func(bindings) error) func(
 		case s.Path != nil:
 			err = e.pathStage(s.Path, row, emit)
 		case s.Pattern != nil:
-			err = e.fixedMatches(row, nil, s.Pattern, emit)
+			err = e.fixedMatchesBatched(row, nil, s.Pattern, opts, emit)
 		case s.Stream != nil:
 			err = e.stream(s.Stream, row, func(item value) error {
 				next := append(row, item)

@@ -11,22 +11,26 @@ import (
 )
 
 type matchOptions struct {
-	smallBatch bool
-	countOnly  bool
+	smallBatch   bool
+	earlyNesting bool
+	countOnly    bool
 }
 
 func matchOptionsFor(plan *query.Plan) matchOptions {
-	if plan.HasStages() || plan.HasOrder() {
+	if plan.HasOrder() {
 		return matchOptions{}
 	}
 	if plan.Aggregate() {
+		if plan.HasStages() {
+			return matchOptions{}
+		}
 		cols := plan.Columns()
 		countOnly := len(cols) == 1 && cols[0].Expr.Kind() == query.OP_COUNT && cols[0].Expr.Input() == nil &&
 			plan.AfterMatch() == nil && plan.Having() == nil && len(plan.GroupBy()) == 0 && len(plan.ExtraAggregates()) == 0
 		return matchOptions{countOnly: countOnly}
 	}
 	limit, ok := plan.Limit()
-	return matchOptions{smallBatch: ok && limit <= 32 && plan.Offset() <= 32-limit}
+	return matchOptions{earlyNesting: ok, smallBatch: !plan.HasStages() && ok && limit <= 32 && plan.Offset() <= 32-limit}
 }
 
 func (e *execution) matchRows(start value, fragment *query.Expr, match query.Match, opts matchOptions, yield func(bindings, *repo.FragmentMembership) error) error {
@@ -60,7 +64,7 @@ func (e *execution) matchRows(start value, fragment *query.Expr, match query.Mat
 		return yield(bindings{start, nodeBinding(target)}, scope)
 	}
 	if match.Fixed != nil {
-		return e.fixedMatchesBatched(bindings{start}, scope, match.Fixed, opts.smallBatch, func(row bindings) error {
+		return e.fixedMatchesBatched(bindings{start}, scope, match.Fixed, opts, func(row bindings) error {
 			return yield(row, scope)
 		})
 	}

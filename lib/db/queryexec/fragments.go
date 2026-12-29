@@ -109,16 +109,26 @@ func (e *execution) intersectFragmentMembers(left, right *query.Expr, row bindin
 }
 
 func (e *execution) readMemberIDs(kind graphid.EntityType, batch []uint64, yield func(graphid.GraphID) error) error {
-	valid, err := e.db.ReadMemberRecordPrefix(e.ctx, kind, batch, nil)
+	return e.readMemberRecords(kind, batch, nil, func(id, _ gid) error { return yield(id) })
+}
+
+// ReadMemberRecordPrefix sorts batch in place. Pair each assignment with the
+// corresponding ID after the sort and never consume an invalid suffix.
+func (e *execution) readMemberRecords(kind graphid.EntityType, batch []uint64, assignments []gid, yield func(id, fragment gid) error) error {
+	valid, err := e.db.ReadMemberRecordPrefix(e.ctx, kind, batch, assignments)
 	if err != nil {
 		return err
 	}
-	for _, raw := range batch[:valid] {
+	for i, raw := range batch[:valid] {
 		id, err := graphid.Unmarshall(raw)
 		if err != nil {
 			return fmt.Errorf("%w: invalid member ID: %v", ErrData, err)
 		}
-		if err := yield(id); err != nil {
+		var fragment gid
+		if assignments != nil {
+			fragment = assignments[i]
+		}
+		if err := yield(id, fragment); err != nil {
 			return err
 		}
 	}

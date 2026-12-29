@@ -248,7 +248,7 @@ func (e *execution) hasMatch(p *query.Predicate, outer bindings, scope *repo.Fra
 	}
 	var err error
 	if p.Pattern != nil {
-		err = e.fixedMatches(outer, scope, p.Pattern, first)
+		err = e.fixedMatchesBatched(outer, scope, p.Pattern, matchOptions{earlyNesting: true}, first)
 	} else {
 		row := make(bindings, p.StreamSlot+1)
 		copy(row, outer)

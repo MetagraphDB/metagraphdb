@@ -10,10 +10,10 @@ import (
 )
 
 func (e *execution) fixedMatches(seed bindings, scope *repo.FragmentMembership, plan *query.FixedPattern, yield func(bindings) error) error {
-	return e.fixedMatchesBatched(seed, scope, plan, false, yield)
+	return e.fixedMatchesBatched(seed, scope, plan, matchOptions{}, yield)
 }
 
-func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembership, plan *query.FixedPattern, small bool, yield func(bindings) error) error {
+func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembership, plan *query.FixedPattern, opts matchOptions, yield func(bindings) error) error {
 	start := seed[plan.Anchor]
 	if start.Null {
 		return nil
@@ -104,7 +104,7 @@ func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembe
 			if !step.NewTarget {
 				bound = row[step.To].GraphID
 			}
-			return e.nesting(from, bound, step.Nesting, func(id gid, distance int) error {
+			return e.nesting(from, bound, step.Nesting, opts.earlyNesting, func(id gid, distance int) error {
 				if step.NewTarget {
 					row[step.To] = writeBinding(id)
 				}
@@ -186,7 +186,7 @@ func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembe
 		}
 		if step.NewTarget {
 			if expansions[expansionSource{slot: step.From, incoming: step.Incoming}] < 2 {
-				return e.adjacentBatched(from, step.Incoming, scope, small && len(steps) == 1, visit)
+				return e.adjacentBatched(from, step.Incoming, scope, opts.smallBatch && len(steps) == 1, visit)
 			}
 			key := adjacency{node: from, incoming: step.Incoming}
 			if edges, ok := expanded[key]; ok {

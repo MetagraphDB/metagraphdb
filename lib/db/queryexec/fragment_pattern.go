@@ -102,7 +102,7 @@ func (e *execution) hasFragmentPattern(p *query.Predicate, outer bindings) (trut
 		if !seed.Bound {
 			initial[seed.Slot] = nodeBinding(id)
 		}
-		return e.fixedMatches(initial, scope, p.Pattern, func(row bindings) error {
+		return e.fixedMatchesBatched(initial, scope, p.Pattern, matchOptions{earlyNesting: true}, func(row bindings) error {
 			pass, err := e.accepts(p.Condition, row, scope)
 			if err == nil && pass {
 				return errExistsMatch

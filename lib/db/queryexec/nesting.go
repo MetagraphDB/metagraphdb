@@ -24,50 +24,62 @@ func (e *execution) ownerFragment(owner gid) (gid, error) {
 	if valid != 1 {
 		return gid{}, fmt.Errorf("%w: invalid owner %s", ErrData, owner.Text())
 	}
-	id := ids[0]
-	if id.Undefined() {
-		return gid{}, nil
-	}
-	f, err := e.requiredFragment(id)
-	if err != nil {
-		return gid{}, err
-	}
-	if f.GetAssignedEntityId() != owner {
-		return gid{}, fmt.Errorf("%w: inconsistent owner of %s", ErrData, id.Text())
-	}
-	return id, nil
+	return ids[0], nil
 }
 
-func (e *execution) directNesting(from gid, up bool, kind graphid.EntityType, visit func(gid) error) error {
-	if up {
-		return e.reverseMembership(from, func(id gid) error {
-			f, err := e.requiredFragment(id)
-			if err != nil {
-				return err
-			}
-			owner := f.GetAssignedEntityId()
-			if owner.Undefined() {
-				return nil
-			}
-			if err := e.checkFragmentAssignment(owner, id); err != nil {
-				return err
-			}
-			return visit(owner)
-		})
-	}
-	id, err := e.ownerFragment(from)
-	if err != nil || id.Undefined() {
+func (e *execution) validateOwnerFragment(owner, id gid) error {
+	f, err := e.requiredFragment(id)
+	if err != nil {
 		return err
 	}
-	// Yield the first result immediately, then grow record batches for wide layers.
-	return e.batchMembers(1, func(callback func(gid) error) error {
-		return e.db.FragmentRepo.VisitMembersOfKind(id, kind, callback)
-	}, func(k graphid.EntityType, batch []uint64) error {
-		return e.readMemberIDs(k, batch, visit)
+	if f.GetAssignedEntityId() != owner {
+		return fmt.Errorf("%w: inconsistent owner of %s", ErrData, id.Text())
+	}
+	return nil
+}
+
+func (e *execution) nestingOwners(from gid, visit func(gid) error) error {
+	return e.reverseMembership(from, func(id gid) error {
+		f, err := e.requiredFragment(id)
+		if err != nil {
+			return err
+		}
+		owner := f.GetAssignedEntityId()
+		if owner.Undefined() {
+			return nil
+		}
+		if err := e.checkFragmentAssignment(owner, id); err != nil {
+			return err
+		}
+		return visit(owner)
 	})
 }
 
-func (e *execution) nesting(from, bound gid, n *query.NestingStep, yield func(gid, int) error) error {
+// scratch is local to one traversal and only needed on nonterminal levels.
+// The next frontier retains values, never references into this buffer.
+func (e *execution) nestingMembers(owner, id gid, kind graphid.EntityType, early bool, scratch *[]gid, visit func(gid, gid) error) error {
+	if err := e.validateOwnerFragment(owner, id); err != nil {
+		return err
+	}
+	size := memberBatchSize
+	if early {
+		size = 1 // batchMembers grows geometrically if filters reject early rows.
+	}
+	return e.batchMembers(size, func(callback func(gid) error) error {
+		return e.db.FragmentRepo.VisitMembersOfKind(id, kind, callback)
+	}, func(k graphid.EntityType, batch []uint64) error {
+		var assignments []gid
+		if scratch != nil {
+			if cap(*scratch) < len(batch) {
+				*scratch = make([]gid, len(batch))
+			}
+			assignments = (*scratch)[:len(batch)]
+		}
+		return e.readMemberRecords(k, batch, assignments, visit)
+	})
+}
+
+func (e *execution) nesting(from, bound gid, n *query.NestingStep, early bool, yield func(gid, int) error) error {
 	kind := graphid.ENTITY_TYPE_NODE
 	if n.Target == query.TYPE_EDGE {
 		kind = graphid.ENTITY_TYPE_EDGE
@@ -79,18 +91,24 @@ func (e *execution) nesting(from, bound gid, n *query.NestingStep, yield func(gi
 		return yield(id, depth)
 	}
 	if n.Min == 1 && n.Max == 1 {
+		if n.Up && bound.Undefined() {
+			return e.nestingOwners(from, func(id gid) error { return emit(id, 1) })
+		}
+		owner, member := from, bound
+		if n.Up {
+			owner, member = member, owner
+		}
+		f, err := e.ownerFragment(owner)
+		if err != nil || f.Undefined() {
+			return err
+		}
 		if !bound.Undefined() {
-			owner, member := from, bound
-			if n.Up {
-				owner, member = member, owner
-			}
-			f, err := e.ownerFragment(owner)
-			if err != nil || f.Undefined() {
+			if err := e.validateOwnerFragment(owner, f); err != nil {
 				return err
 			}
 			return e.seekMemberID(f, member, func(gid) error { return emit(bound, 1) })
 		}
-		return e.directNesting(from, n.Up, kind, func(id gid) error { return emit(id, 1) })
+		return e.nestingMembers(owner, f, kind, early, nil, func(id, _ gid) error { return emit(id, 1) })
 	}
 
 	// Before Min, coalesce only within a depth. From Min onwards an earlier
@@ -117,40 +135,66 @@ func (e *execution) nesting(from, bound gid, n *query.NestingStep, yield func(gi
 		}
 		seen[from] = true
 	}
-	frontier := []gid{from}
+	type entry struct{ id, fragment gid }
+	root := entry{id: from}
+	if !n.Up {
+		f, err := e.ownerFragment(from)
+		if err != nil || f.Undefined() {
+			return err
+		}
+		root.fragment = f
+	}
+	var assignments []gid
+	frontier := []entry{root}
 	for depth := 1; depth <= n.Max && len(frontier) > 0; depth++ {
-		var next []gid
+		var next []entry
 		visited := seen
 		if depth < n.Min {
 			visited = make(map[gid]bool)
 		}
 		var terminal graphid.EntityType
+		var scratch *[]gid
 		if depth == n.Max {
 			terminal = kind
+		} else if !n.Up {
+			scratch = &assignments
 		}
-		for _, id := range frontier {
-			err := e.directNesting(id, n.Up, terminal, func(child gid) error {
-				if depth >= n.Min && child == bound {
-					if err := emit(child, depth); err != nil {
-						return err
-					}
-					return errBoundReached
-				}
-				if visited[child] {
-					return nil
-				}
-				if err := reserve(); err != nil {
+		visit := func(child, fragment gid) error {
+			// A leaf below Min cannot contribute to this level or any later one.
+			expandable := n.Up || !fragment.Undefined()
+			if depth < n.Min && !expandable {
+				return nil
+			}
+			if depth >= n.Min && child == bound {
+				if err := emit(child, depth); err != nil {
 					return err
 				}
-				visited[child] = true
-				if depth < n.Max {
-					next = append(next, child)
-				}
-				if depth >= n.Min {
-					return emit(child, depth)
-				}
+				return errBoundReached
+			}
+			if visited[child] {
 				return nil
-			})
+			}
+			if err := reserve(); err != nil {
+				return err
+			}
+			visited[child] = true
+			if depth < n.Max && expandable {
+				next = append(next, entry{child, fragment})
+			}
+			if depth >= n.Min {
+				return emit(child, depth)
+			}
+			return nil
+		}
+		// Below Min the entire layer is required, even for EXISTS or LIMIT.
+		short := depth >= n.Min && (early || !bound.Undefined())
+		for _, parent := range frontier {
+			var err error
+			if n.Up {
+				err = e.nestingOwners(parent.id, func(owner gid) error { return visit(owner, gid{}) })
+			} else {
+				err = e.nestingMembers(parent.id, parent.fragment, terminal, short, scratch, visit)
+			}
 			if err == errBoundReached {
 				return nil
 			}

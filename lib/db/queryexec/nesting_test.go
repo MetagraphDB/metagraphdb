@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"metagraph-db/lib/db/dataaccess/database"
+	"metagraph-db/lib/db/entities"
+	"metagraph-db/lib/db/graphid"
 	"metagraph-db/lib/query"
 )
 
@@ -242,6 +244,10 @@ func TestNestingWideOwner(t *testing.T) {
 			for _, q := range []string{
 				root + "MATCH (a) >> (n) RETURN n._id LIMIT 1",
 				root + "WHERE EXISTS { MATCH (a) >> (n) } RETURN a._id",
+				root + "WHERE EXISTS { MATCH (a) >>{1,2} (n) } RETURN a._id",
+				root + "OPTIONAL MATCH (a) >> (n) RETURN n._id LIMIT 1",
+				root + "MATCH (a) >>{1,2} (n) RETURN n._id LIMIT 1",
+				root + "MATCH (a) >> (n) MATCH (n) << (a) RETURN n._id LIMIT 1",
 				root + "MATCH (a) >> [r] RETURN r._id",
 				root + "MATCH (a)-[r]->(n), (a) >> (n) RETURN n._id",
 				"FROM NODE('node-513:1') AS n MATCH (n) << (a) RETURN a._id",
@@ -249,6 +255,134 @@ func TestNestingWideOwner(t *testing.T) {
 				if rows := run(q); len(rows) != 1 {
 					t.Fatalf("%s: %v", q, rows)
 				}
+			}
+			for _, q := range []string{
+				root + "MATCH (a) >> (n) RETURN COUNT(*) AS c LIMIT 1",
+				root + "MATCH (a) >> (n) RETURN n._id AS id ORDER BY id LIMIT 1",
+			} {
+				plan, err := query.Compile(q, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := ExecutePlan(context.Background(), db, plan); !errors.Is(err, ErrBudget) {
+					t.Fatalf("%s: expected full scan to exceed budget, got %v", q, err)
+				}
+			}
+		})
+	}
+}
+
+// Cross a storage batch boundary and a node/edge boundary. The first batch
+// is reordered on legacy keys, and later batches reuse its assignment buffer.
+func TestNestingBatchAssignments(t *testing.T) {
+	for _, layout := range []string{"keys", "blocks"} {
+		for _, compact := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/%t", layout, compact), func(t *testing.T) {
+				db := openQueryModelWithKeys(t, layout, compact)
+				node := func(i int) gid { return fixtureID(graphid.ENTITY_TYPE_NODE, graphid.EntityId(i)) }
+				g := modelGraph{members: make([][]modelMember, 5)}
+				owners := []gid{node(1), node(2), node(257), node(memberBatchSize + 2), fixtureID(graphid.ENTITY_TYPE_EDGE, 1)}
+				for i, owner := range owners {
+					f := entities.NewFragment(nil, nil)
+					f.SetGraphId(fixtureID(graphid.ENTITY_TYPE_FRAGMENT, graphid.EntityId(i+1)))
+					f.SetAssignedEntityId(owner)
+					g.fragments = append(g.fragments, f)
+					if i > 0 {
+						g.members[0] = append(g.members[0], modelMember{id: owner, child: i})
+						g.members[i] = []modelMember{{id: node(10000 + i), child: -1}}
+					}
+				}
+				for i := 3; i <= memberBatchSize+1; i++ {
+					if i != 257 {
+						g.members[0] = append(g.members[0], modelMember{id: node(i), child: -1})
+					}
+				}
+				ctx := context.Background()
+				if err := db.WithStorageRequest(ctx, true, func(w *database.MetagraphDb) error {
+					if err := g.store(w); err != nil {
+						return err
+					}
+					root := entities.NewNode()
+					root.SetGraphId(node(1))
+					root.SetAssignedFragment(g.fragments[0])
+					return w.NodeRepo.Set(root)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				const down = "FROM NODE('node-1:1') AS a MATCH (a) >>{2} (x) RETURN x._id"
+				// Only four owners can expand. Empty owners must not occupy
+				// the next frontier or trigger one record lookup per leaf.
+				db.Config.Query.SortMaxBytes = 1024
+				db.Config.Query.WorkBudget = memberBatchSize + 64
+				rows := nestingQuery(t, db, down)
+				want := map[gid]bool{node(10001): true, node(10002): true, node(10003): true, node(10004): true}
+				for _, row := range rows {
+					if !want[row[0].GraphID] {
+						t.Fatal(rows)
+					}
+					delete(want, row[0].GraphID)
+				}
+				if len(want) != 0 {
+					t.Fatal(want)
+				}
+				// A stored assignment alone is not proof of ownership.
+				if err := db.WithStorageRequest(ctx, true, func(w *database.MetagraphDb) error {
+					g.fragments[1].SetAssignedEntityId(node(257))
+					return w.FragmentRepo.Set(g.fragments[1])
+				}); err != nil {
+					t.Fatal(err)
+				}
+				plan, err := query.Compile(down, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = ExecutePlan(ctx, db, plan); !errors.Is(err, ErrData) {
+					t.Fatalf("bad back-reference: %v", err)
+				}
+			})
+		}
+	}
+}
+
+func TestNestingSnapshotAcrossLevels(t *testing.T) {
+	for _, layout := range []string{"keys", "blocks"} {
+		t.Run(layout, func(t *testing.T) {
+			db := openQueryModelDatabase(t, layout)
+			run := func(q string) [][]Cell { t.Helper(); return nestingQuery(t, db, q) }
+			// All assignments are private to the WRITE when MATCH runs.
+			rows := run(`WRITE {
+ CREATE NODE AS a;
+ CREATE NODE IN a AS b;
+ CREATE NODE IN b AS c;
+ CREATE NODE AS d;
+ MATCH (a) >>{2} (x) UPDATE x SET hits=1;
+ RETURN x._id
+}`)
+			if len(rows) != 1 || rows[0][0].GraphID.EntityId != 3 {
+				t.Fatal(rows)
+			}
+			const down = "FROM NODE('node-1:1') AS a MATCH (a) >>{1,2} (x) RETURN x._id"
+			plan, err := query.Compile(down, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			move := writePlan(t, "LET b=NODE('node-2:1'); LET c=NODE('node-3:1'); LET d=NODE('node-4:1'); MOVE (b) >> (c) TO (d);")
+			ctx := context.Background()
+			var ids []graphid.EntityId
+			err = ExecuteReadRows(ctx, db, plan, func(row []Cell) error {
+				ids = append(ids, row[0].GraphID.EntityId)
+				if len(ids) == 1 {
+					// Publish between obtaining b's assignment and reading its members.
+					_, err := ExecutePlan(ctx, db, move)
+					return err
+				}
+				return nil
+			})
+			if err != nil || len(ids) != 2 || ids[0] != 2 || ids[1] != 3 {
+				t.Fatalf("open snapshot: %v, %v", ids, err)
+			}
+			if rows := run(down); len(rows) != 1 || rows[0][0].GraphID.EntityId != 2 {
+				t.Fatalf("new snapshot: %v", rows)
 			}
 		})
 	}

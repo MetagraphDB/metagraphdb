@@ -71,13 +71,21 @@ func TestNestingReplication(t *testing.T) {
 				}
 			}
 			const chain = "FROM NODE('node-1:1') AS a MATCH (a) >> [p] >> [r] >> (x) RETURN x.name"
+			const down = "FROM NODE('node-1:1') AS a MATCH (a) >>{3} (x) RETURN x.name"
+			const moved = "FROM NODE('node-2:1') AS b MATCH (b) >>{2} (x) RETURN x.name"
 			check(chain, 1)
+			check(down, 1)
+			check(moved, 0)
 			const prefix = "WRITE { LET p=EDGE('edge-1:1'); LET r=EDGE('edge-2:1'); LET b=NODE('node-2:1'); "
 			matrixQuery(t, master, prefix+"MOVE [p] >> [r] TO (b); ADD (b) >> [r]; }", nil, codes.FailedPrecondition)
 			matrixQuery(t, master, prefix+"MOVE [r] << [p] TO (b); }", nil, codes.OK)
 			check(chain, 1)
+			check(down, 1)
+			check(moved, 0)
 			deliverPosition(t, m.Replication(), s.Replication())
 			check(chain, 0)
+			check(down, 0)
+			check(moved, 1)
 			check("FROM NODE('node-3:1') AS x MATCH (x) << [r] << (b) WHERE b._id='node-2:1' RETURN b._id", 1)
 			check("FROM EDGE('edge-2:1') AS r MATCH [r] << [p] RETURN p._id", 0)
 			if err := s.Close(); err != nil {
@@ -85,6 +93,8 @@ func TestNestingReplication(t *testing.T) {
 			}
 			s = matrixDB(t, sc)
 			reader = newQueryTestClient(t, &MetaDBService{Mdb: s})
+			check(down, 0)
+			check(moved, 1)
 			check("FROM NODE('node-2:1') AS b MATCH (b) >> [r] >> (x) RETURN x._id", 1)
 		})
 	}
