@@ -1,0 +1,94 @@
+"""Reproduce the measurements on Linux with a fresh process and DB per trial."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+# Query kind, readers, writers, measured seconds, read and write target rates.
+CASES = {
+    "mix": ("mix", 16, 4, 4, 0, 0),
+    "first": ("first", 16, 4, 3, 0, 0),
+    "direct": ("direct", 16, 4, 2, 0, 0),
+    "up": ("up", 16, 4, 2, 0, 0),
+    "edges": ("edges", 16, 4, 3, 0, 0),
+    "wide": ("wide", 16, 4, 3, 0, 0),
+    "tree": ("tree", 16, 4, 6, 0, 0),
+    "hot": ("hot", 16, 4, 3, 0, 0),
+    "move": ("move", 0, 4, 2, 0, 0),
+    "fixed": ("mix", 16, 4, 6, 600, 200),
+}
+CONTROLS = {
+    "samewrite": ("mix", 16, 4, 4, 0, 0),
+    "hotmove": ("hot", 0, 4, 3, 0, 0),
+}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("out", type=Path, help="new directory for JSONL files")
+    parser.add_argument("--seed", type=Path, help="use or create a pristine blocks seed")
+    parser.add_argument("--cases", default=",".join(CASES))
+    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--controls", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--alloc", action="store_true")
+    args = parser.parse_args()
+    args.out.mkdir(exist_ok=True)
+    os.environ["GOMAXPROCS"] = "4"
+    with tempfile.TemporaryDirectory() as d:
+        exe = Path(d) / "bench"
+        subprocess.run(["go", "build", "-o", exe, "."], check=True)
+        seed = args.seed or Path(d) / "seed"
+        if not seed.exists():
+            subprocess.run([exe, "-mode", "seed", "-path", seed], check=True)
+
+        def trial(flags):
+            with tempfile.TemporaryDirectory(dir=d) as td:
+                dest = Path(td) / "db"
+                shutil.copytree(seed, dest)
+                proc = subprocess.run(
+                    [exe, "-path", dest, *map(str, flags)], text=True, capture_output=True
+                )
+                if proc.returncode:
+                    raise RuntimeError(proc.stderr[-3000:])
+                return proc.stdout
+
+        def measure(filename, cases):
+            with (args.out / filename).open("x") as out:
+                for num in range(1, args.rounds + 1):
+                    for index, (name, spec) in enumerate(cases.items()):
+                        mode, nr, nw, seconds, rr, wr = spec
+                        for v in ([0, 1] if (index + num) % 2 else [1, 0]):
+                            flags = [
+                                "-round", num, "-mode", mode, "-readers", nr,
+                                "-writers", nw, "-duration", f"{seconds}s",
+                                "-rrate", rr, "-wrate", wr,
+                            ]
+                            if v:
+                                flags.append("-newread")
+                                if name != "samewrite":
+                                    flags.append("-newwrite")
+                            row = json.loads(trial(flags))
+                            row["Case"] = name
+                            print(json.dumps(row), file=out, flush=True)
+                            rates = [round(row[k]["QPS"]) for k in ("Read", "Write")]
+                            print(num, name, "new" if v else "old", *rates, flush=True)
+
+        if args.cases:
+            measure("runs.jsonl", {k: CASES[k] for k in args.cases.split(",")})
+        if args.controls:
+            measure("controls.jsonl", CONTROLS)
+        if args.alloc:
+            data = trial(["-mode", "alloc"])
+            with (args.out / "alloc.jsonl").open("x") as out:
+                out.write(data)
+        if args.check:
+            trial(["-mode", "check"])
+            print("All 512 trees verified", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,128 @@
+"""Generate measurements.md from the completed JSONL series, including repeats."""
+import json
+import sys
+from pathlib import Path
+from statistics import median
+
+DATA = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "results"
+NAMES = {
+    "mix": "Смесь, насыщение",
+    "fixed": "Смесь, 600 + 200",
+    "samewrite": "Смесь, старый MOVE",
+    "first": "Один узел, LIMIT 1",
+    "direct": "Поиск ребра-владельца",
+    "up": "Предок до 3 уровней",
+    "edges": "Вложенные рёбра, 32 ID",
+    "wide": "Все узлы, 1 024 ID",
+    "tree": "Обход 1–3, COUNT",
+    "hot": "Общая пара, чтение + запись",
+    "move": "Разные пары, только MOVE",
+    "hotmove": "Общая пара, только MOVE",
+}
+
+
+def load(name):
+    return [json.loads(line) for line in (DATA / name).read_text().splitlines()]
+
+
+runs = load("runs.jsonl") + load("controls.jsonl") + load("repeat/runs.jsonl")
+alloc = load("alloc.jsonl")
+
+
+def values(case, metric, series=runs):
+    return [
+        [metric(r) for r in series if r["Case"] == case and r.get("NewRead", r.get("New")) == new]
+        for new in (False, True)
+    ]
+
+
+def pair(case, metric, series=runs):
+    return [median(v) for v in values(case, metric, series)]
+
+
+def fmt(number, digits=0):
+    return f"{number:,.{digits}f}".replace(",", " ").replace(".", ",")
+
+
+def duo(nums, digits=0):
+    return " → ".join(fmt(x, digits) for x in nums)
+
+
+def diff(nums):
+    a, b = nums
+    if abs(b / a - 1) < 0.0005:
+        return "≈0%"
+    text = f"{b/a:.1f}×" if b/a > 3 else f"{100*(b-a)/a:+.1f}%"
+    return text.replace(".", ",")
+
+
+def table(columns, rows):
+    print("| " + " | ".join(columns) + " |")
+    print("|---|" + "---:|" * (len(columns) - 1))
+    for line in rows:
+        print("| " + " | ".join(line) + " |")
+
+
+
+def speed(op):
+    rows = []
+    for case, name in NAMES.items():
+        qps = pair(case, lambda r: r[op]["QPS"])
+        if not qps[0]:
+            continue
+        p50 = pair(case, lambda r: r[op]["P50us"]/1000)
+        p99 = pair(case, lambda r: r[op]["P99us"]/1000)
+        rows.append([name, duo(qps), diff(qps), duo(p50, 3), duo(p99, 2), diff(p99)])
+    table(["Сценарий", "Запросов/с", "Δ скорости", "p50, мс", "p99, мс", "Δ p99"], rows)
+
+
+def memory():
+    rows = []
+    for case, name in NAMES.items():
+        rss = pair(case, lambda r: r["Peak"]["RSS"]/2**20)
+        heap = pair(case, lambda r: r["Peak"]["Heap"]/2**20)
+        gc = pair(case, lambda r: r["GC"]/r["Elapsed"])
+        rate = pair(case, lambda r: r["Bytes"]/2**20/r["Elapsed"])
+        rows.append([name, duo(rss, 1), duo(heap, 1), duo(rate, 1), duo(gc, 1)])
+    table(["Сценарий", "Пик RSS, МиБ", "Пик кучи, МиБ", "Аллокации, МиБ/с", "GC/с"], rows)
+    print("\n## Аллокации изолированной операции\n")
+    rows = []
+    for case, name in NAMES.items():
+        if not any(r["Case"] == case for r in alloc):
+            continue
+        size = pair(case, lambda r: r["BytesPerOp"]/1024, alloc)
+        objs = pair(case, lambda r: r["ObjectsPerOp"], alloc)
+        work = pair(case, lambda r: r["Work"], alloc)
+        rows.append([name, duo(size, 1), diff(size), duo(objs), duo(work) if work[0] else "—"])
+    table(["Операция", "КиБ на запрос", "Δ байтов", "Объектов на запрос", "Работа по PROFILE"], rows)
+
+
+def spread():
+    rows = []
+    for case, name in NAMES.items():
+        def bounds(op):
+            samples = values(case, lambda r: r[op]["P99us"]/1000)
+            return " → ".join(f"{fmt(min(v),1)}–{fmt(max(v),1)}" for v in samples)
+
+        def total(op, key):
+            return duo(sum(v) for v in values(case, lambda r: r[op][key]))
+
+        read = case not in ("move", "hotmove")
+        rows.append([name, total("Read", "Count") if read else "—", total("Write", "Count"),
+                     bounds("Read") if read else "—", bounds("Write"), total("Write", "Aborted")])
+    table(["Сценарий", "Чтений", "Записей", "p99 чтения, мс", "p99 записи, мс", "Aborted"], rows)
+
+
+if __name__ == "__main__":
+    print("# Измерения MDB Query 0.13\n")
+    print("Слева прежний синтаксис, справа новый. Показаны медианы прогонов. "
+          "Для скорости лучше больше, для задержки и памяти лучше меньше. "
+          "[Методика и выводы](README.md)\n")
+    print("## Чтение\n")
+    speed("Read")
+    print("\n## Запись\n")
+    speed("Write")
+    print("\n## Память процесса под нагрузкой\n")
+    memory()
+    print("\n## Диапазон p99 и суммарное число успешных операций по всем повторам\n")
+    spread()
