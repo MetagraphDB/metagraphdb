@@ -60,16 +60,12 @@ type PebbleDB struct {
 	entityKeyMachineID   uint8
 	attributeRecordLimit int
 
-	publication    sync.Mutex
-	readTurn       *time.Timer
-	readSlots      int
-	pendingSync    chan struct{}
-	committing     int
-	readersWaiting int
-	readQueue      map[*snapshotRequest]struct{}
-	prepared       map[*snapshotRequest]struct{}
-	commitQueue    list.List // *queuedCommit, FIFO
-	syncError      error
+	publication sync.RWMutex
+	published   *publishedSnapshot
+	pendingSync *publicationGroup
+	committing  int
+	commitQueue list.List // *queuedCommit, FIFO
+	syncError   error
 }
 
 // PebbleView belongs to one RPC and must not outlive it.
@@ -160,14 +156,14 @@ func OpenPebbleWithOptions(path, layout string, clear bool, opts PebbleOptions) 
 	}
 	if opts.Replication.Role != "" {
 		if err := db.openReplication(opts, marker, indexed); err != nil {
-			return nil, errors.Join(err, handle.Close())
+			return nil, errors.Join(err, db.Close())
 		}
 	}
 	return db, nil
 }
 
 func newPebbleDB(handle *pebble.DB, blocks bool) *PebbleDB {
-	return &PebbleDB{handle: handle, attributeRecordLimit: MAX_ATTRIBUTE_RECORD_BYTES, blocks: blocks, locks: lockTable{holders: make(map[lockKey]map[*writeTx]lockMode)}}
+	return &PebbleDB{handle: handle, published: pinSnapshot(handle), attributeRecordLimit: MAX_ATTRIBUTE_RECORD_BYTES, blocks: blocks, locks: lockTable{holders: make(map[lockKey]map[*writeTx]lockMode)}}
 }
 
 func initializePebble(db *pebble.DB, layout string, clear bool) error {
@@ -212,18 +208,7 @@ func (db *PebbleDB) Close() error {
 	db.closeOnce.Do(func() {
 		db.publication.Lock()
 		db.closed.Store(true)
-		if db.readTurn != nil {
-			db.finishReadTurnLocked()
-		}
-		// A goroutine which was handed a snapshot need not have resumed.
-		// Only unclaimed snapshots still belong to the database.
-		unclaimed := db.prepared
-		db.prepared = nil
 		db.publication.Unlock()
-		for q := range unclaimed {
-			q.snap.Close()
-			db.active.Done()
-		}
 		if r := db.replication; r != nil {
 			r.mu.Lock()
 			close(r.changed)
@@ -235,7 +220,7 @@ func (db *PebbleDB) Close() error {
 			close(r.writes)
 			<-r.stopped
 		}
-		db.closeErr = db.handle.Close()
+		db.closeErr = errors.Join(db.published.release(), db.handle.Close())
 	})
 	return db.closeErr
 }
@@ -252,8 +237,8 @@ func (db *PebbleDB) WithView(ctx context.Context, write bool, run func(*PebbleVi
 			return err
 		}
 		defer db.active.Done()
-		defer snapshot.Close()
-		view := &PebbleView{reader: snapshot, blocks: db.blocks, entityKeyMachineID: db.entityKeyMachineID, attributeRecordLimit: db.attributeRecordLimit}
+		defer snapshot.release()
+		view := &PebbleView{reader: snapshot.snap, blocks: db.blocks, entityKeyMachineID: db.entityKeyMachineID, attributeRecordLimit: db.attributeRecordLimit}
 		if err := run(view); err != nil {
 			return err
 		}
@@ -361,239 +346,7 @@ func (db *PebbleDB) WithView(ctx context.Context, write bool, run func(*PebbleVi
 			return err
 		}
 	}
-	err = db.commitSynced(ctx, batch, nil)
-	if timing != nil {
-		stats := batch.CommitStats()
-		timing.Commit, timing.CommitWait = stats.TotalDuration, stats.CommitWaitDuration
-	}
-	return err
-}
-
-// A waiting reader receives a pinned snapshot at the next durable boundary.
-// publication protects both maps. Only the owner that removed a request from
-// prepared may use or close its snapshot.
-type snapshotRequest struct {
-	snap *pebble.Snapshot
-	err  error
-}
-
-func (db *PebbleDB) openSnapshotLocked() (*pebble.Snapshot, error) {
-	if db.closed.Load() {
-		return nil, pebble.ErrClosed
-	}
-	if db.syncError != nil {
-		return nil, db.syncError
-	}
-	if r := db.replication; r != nil && !r.state.Load().Ready {
-		return nil, ErrReplicaLoading
-	}
-	db.active.Add(1)
-	return db.handle.NewSnapshot(), nil
-}
-
-func (db *PebbleDB) assignSnapshotsLocked() {
-	for q := range db.readQueue {
-		q.snap, q.err = db.openSnapshotLocked()
-		if q.snap != nil {
-			if db.prepared == nil {
-				db.prepared = make(map[*snapshotRequest]struct{})
-			}
-			db.prepared[q] = struct{}{}
-		}
-		delete(db.readQueue, q)
-	}
-	db.readersWaiting = 0
-}
-
-// claimSnapshot also handles cancellation before or after a handoff. On
-// database shutdown Close takes ownership of all still-prepared snapshots.
-func (db *PebbleDB) claimSnapshot(q *snapshotRequest) (*pebble.Snapshot, error) {
-	db.publication.Lock()
-	defer db.publication.Unlock()
-	if _, ok := db.readQueue[q]; ok {
-		delete(db.readQueue, q)
-		db.readersWaiting--
-	}
-	if _, ok := db.prepared[q]; ok {
-		delete(db.prepared, q)
-		return q.snap, nil
-	}
-	if q.err != nil {
-		return nil, q.err
-	}
-	return nil, pebble.ErrClosed
-}
-
-func (db *PebbleDB) syncedSnapshot(ctx context.Context) (*pebble.Snapshot, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	db.publication.Lock()
-	pending := db.pendingSync
-	if pending == nil || db.closed.Load() {
-		snap, err := db.openSnapshotLocked()
-		if db.readTurn != nil {
-			db.readSlots--
-			if db.readSlots == 0 {
-				db.finishReadTurnLocked()
-			}
-		}
-		db.publication.Unlock()
-		return snap, err
-	}
-	q := new(snapshotRequest)
-	if db.readQueue == nil {
-		db.readQueue = make(map[*snapshotRequest]struct{})
-	}
-	db.readQueue[q] = struct{}{}
-	db.readersWaiting++
-	db.publication.Unlock()
-	// A caller can be descheduled after registration, including after
-	// cancellation. In that case do not pin an old version indefinitely.
-	stop := context.AfterFunc(ctx, func() {
-		if snap, _ := db.claimSnapshot(q); snap != nil {
-			snap.Close()
-			db.active.Done()
-		}
-	})
-	select {
-	case <-pending:
-	case <-ctx.Done():
-	}
-	stop()
-	snap, err := db.claimSnapshot(q)
-	if canceled := ctx.Err(); canceled != nil {
-		if snap != nil {
-			snap.Close()
-			db.active.Done()
-		}
-		return nil, canceled
-	}
-	return snap, err
-}
-
-type queuedCommit struct {
-	ready chan struct{}
-	size  int
-}
-
-// Admit a FIFO prefix with both count and byte bounds. An oversized first
-// batch proceeds alone. Do not delay an uncontended write for batching.
-const maxCommitGroup = 32
-
-func (db *PebbleDB) startCommitGroup() {
-	if db.pendingSync != nil || db.commitQueue.Len() == 0 {
-		return
-	}
-	db.pendingSync = make(chan struct{})
-	remaining := maxGroupBytes
-	for db.committing < maxCommitGroup && db.commitQueue.Len() != 0 {
-		front := db.commitQueue.Front()
-		w := front.Value.(*queuedCommit)
-		if db.committing > 0 && w.size > remaining {
-			break
-		}
-		db.commitQueue.Remove(front)
-		remaining -= w.size
-		db.committing++
-		close(w.ready)
-	}
-}
-
-// Continuous writers otherwise allow a short reader only one snapshot per
-// WAL sync. Under contention let a bounded number of additional reads use
-// this durable boundary. No writer can enter Pebble during this interval.
-// Never wait for a specific reader to run, or delay an uncontended write.
-func (db *PebbleDB) nextGroupLocked(readers int) {
-	if readers < 4 || db.commitQueue.Len() == 0 || db.syncError != nil || db.closed.Load() {
-		db.startCommitGroup()
-		return
-	}
-	db.readSlots = min(readers, 16) * 16
-	var turn *time.Timer
-	turn = time.AfterFunc(2*time.Millisecond, func() {
-		db.publication.Lock()
-		defer db.publication.Unlock()
-		// A stopped callback may already be waiting for publication.
-		if db.readTurn == turn {
-			db.finishReadTurnLocked()
-		}
-	})
-	db.readTurn = turn
-}
-
-func (db *PebbleDB) finishReadTurnLocked() {
-	db.readTurn.Stop()
-	db.readTurn = nil
-	db.startCommitGroup()
-}
-
-func (db *PebbleDB) commitSynced(ctx context.Context, batch *pebble.Batch, state *replicaState) error {
-	db.publication.Lock()
-	if db.pendingSync == nil && db.readTurn == nil {
-		db.pendingSync = make(chan struct{})
-		db.committing = 1
-	} else {
-		ready := make(chan struct{})
-		entry := db.commitQueue.PushBack(&queuedCommit{ready: ready, size: batch.Len()})
-		timing, _ := ctx.Value(writeTimingKey{}).(*WriteTiming)
-		var queued time.Time
-		if timing != nil {
-			queued = time.Now()
-		}
-		db.publication.Unlock()
-		select {
-		case <-ready:
-		case <-ctx.Done():
-		}
-		db.publication.Lock()
-		if timing != nil {
-			timing.AdmissionWait += time.Since(queued)
-		}
-		// A concurrent handoff may have counted us in the next group.
-		// In that case we must retire our slot even on cancellation.
-		select {
-		case <-ready:
-		default:
-			db.commitQueue.Remove(entry)
-			if db.readTurn != nil && db.commitQueue.Len() == 0 {
-				db.finishReadTurnLocked()
-			}
-			db.publication.Unlock()
-			return ctx.Err()
-		}
-	}
-	err := db.syncError
-	db.publication.Unlock()
-
-	if err == nil {
-		err = ctx.Err()
-	}
-	if err == nil {
-		// Once submitted, wait for the actual outcome even if ctx expires.
-		err = batch.Commit(pebble.Sync)
-		db.publication.Lock()
-		if err != nil && db.syncError == nil {
-			db.syncError = err
-		}
-	} else {
-		db.publication.Lock()
-	}
-	// Keep the durable cursor and graph visible at the same barrier.
-	// A snapshot must never advertise a position ahead of the master's cursor.
-	if err == nil && state != nil {
-		db.replication.publish(*state)
-	}
-	db.committing--
-	if db.committing == 0 {
-		n := db.readersWaiting
-		db.assignSnapshotsLocked()
-		close(db.pendingSync)
-		db.pendingSync = nil
-		db.nextGroupLocked(n)
-	}
-	db.publication.Unlock()
-	return err
+	return db.commitSynced(ctx, batch, nil)
 }
 
 func (s *PebbleStore) physicalKey(key []byte) []byte {
@@ -694,13 +447,13 @@ func nextPrefix(prefix []byte) []byte {
 type viewIterator struct {
 	*pebble.Iterator
 	db       *PebbleDB
-	snapshot *pebble.Snapshot
+	snapshot *publishedSnapshot
 }
 
 func (it *viewIterator) Close() error {
 	err := it.Iterator.Close()
 	if it.db != nil {
-		err = errors.Join(err, it.snapshot.Close())
+		err = errors.Join(err, it.snapshot.release())
 		it.db.active.Done()
 	}
 	return err
@@ -730,12 +483,12 @@ func (s *PebbleStore) pebbleIter(prefix []byte) (*viewIterator, error) {
 			return nil, err
 		}
 		it.snapshot = snapshot
-		reader = snapshot
+		reader = snapshot.snap
 	}
 	iter, err := reader.NewIter(opts)
 	if err != nil {
 		if it.db != nil {
-			it.snapshot.Close()
+			it.snapshot.release()
 			it.db.active.Done()
 		}
 		return nil, s.view.fail(err)

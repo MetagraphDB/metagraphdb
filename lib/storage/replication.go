@@ -216,6 +216,13 @@ func (db *PebbleDB) openReplication(opts PebbleOptions, marker string, indexed b
 	if err := b.Commit(pebble.Sync); err != nil {
 		return err
 	}
+	// Opening or promoting changes the durable cursor before any clients
+	// are admitted. Include it even in the first export at LSN zero.
+	old := db.published
+	db.published = pinSnapshot(db.handle)
+	if err := old.release(); err != nil {
+		return err
+	}
 	r := &Replication{db: db, role: s.Role, retention: cfg.LogRetentionBytes, attributeDeltas: cfg.AttributeDeltas, changed: make(chan struct{})}
 	r.state.Store(&s)
 	db.replication = r

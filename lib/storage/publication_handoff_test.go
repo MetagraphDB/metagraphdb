@@ -12,19 +12,6 @@ import (
 	"github.com/cockroachdb/pebble/vfs"
 )
 
-// Hold the registered reader outside publication, before its blocking select.
-type pausedSnapshotContext struct {
-	context.Context
-	arrived chan struct{}
-	resume  chan struct{}
-	once    sync.Once
-}
-
-func (c *pausedSnapshotContext) Done() <-chan struct{} {
-	c.once.Do(func() { close(c.arrived); <-c.resume })
-	return c.Context.Done()
-}
-
 func TestPublicationHandoffDoesNotRequireReader(t *testing.T) {
 	for _, test := range []string{"claim", "cancel", "close"} {
 		t.Run(test, func(t *testing.T) {
@@ -49,8 +36,8 @@ func TestPublicationHandoffDoesNotRequireReader(t *testing.T) {
 			defer cancel()
 			outer, stop := context.WithCancel(ctx)
 			defer stop()
-			r := &pausedSnapshotContext{Context: outer, arrived: make(chan struct{}), resume: make(chan struct{})}
-			resume := sync.OnceFunc(func() { close(r.resume) })
+			arrived, proceed := make(chan struct{}), make(chan struct{})
+			resume := sync.OnceFunc(func() { close(proceed) })
 			defer resume()
 			done := make(chan error, 2)
 			write := func(c context.Context, id uint64) {
@@ -67,16 +54,25 @@ func TestPublicationHandoffDoesNotRequireReader(t *testing.T) {
 			}
 			seen := make(chan error, 1)
 			go func() {
-				seen <- db.WithView(r, false, func(v *PebbleView) error {
+				seen <- db.WithView(outer, false, func(v *PebbleView) error {
+					close(arrived)
+					select {
+					case <-outer.Done():
+						return outer.Err()
+					case <-proceed:
+					}
+					if err := outer.Err(); err != nil {
+						return err
+					}
 					ids, err := NewPebbleStore(v, PebbleNodes).recordIDs()
-					if err == nil && (len(ids) != 1 || ids[0] != 1) {
+					if err == nil && len(ids) != 0 {
 						return errors.New("wrong boundary")
 					}
 					return err
 				})
 			}()
 			select {
-			case <-r.arrived:
+			case <-arrived:
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
@@ -85,7 +81,7 @@ func TestPublicationHandoffDoesNotRequireReader(t *testing.T) {
 			waitUntil(t, func() bool {
 				db.publication.Lock()
 				defer db.publication.Unlock()
-				return db.readersWaiting == 1 && db.commitQueue.Len() == 1
+				return db.commitQueue.Len() == 1
 			})
 			unstall()
 			for range 2 {
@@ -118,15 +114,24 @@ func TestPublicationHandoffDoesNotRequireReader(t *testing.T) {
 			case "close":
 				closed := make(chan error, 1)
 				go func() { closed <- db.Close() }()
+				waitUntil(t, db.closed.Load)
+				if err := db.WithView(ctx, false, func(*PebbleView) error { return nil }); !errors.Is(err, pebble.ErrClosed) {
+					t.Fatal("admitted read during Close", err)
+				}
+				select {
+				case <-closed:
+					t.Fatal("closed while reader still active")
+				default:
+				}
+				resume()
 				select {
 				case err := <-closed:
 					if err != nil {
 						t.Fatal(err)
 					}
 				case <-ctx.Done():
-					t.Fatal("Close waited for unclaimed snapshot")
+					t.Fatal("Close stuck after last reader")
 				}
-				want = pebble.ErrClosed
 			}
 			resume()
 			if err := <-seen; !errors.Is(err, want) {
@@ -181,39 +186,5 @@ func TestLargeReleaseTransfersAllLocks(t *testing.T) {
 	waiters.Wait()
 	if len(table.queues)+len(table.holders) != 0 {
 		t.Fatal("leftover lock state")
-	}
-}
-
-func TestReadTurnBetweenGroups(t *testing.T) {
-	for _, tc := range []struct {
-		readers int
-		exhaust bool
-	}{{1, false}, {4, false}, {32, true}} {
-		db := new(PebbleDB)
-		w := &queuedCommit{ready: make(chan struct{}), size: 1}
-		db.publication.Lock()
-		db.commitQueue.PushBack(w)
-		db.nextGroupLocked(tc.readers)
-		if tc.readers == 1 {
-			if db.readTurn != nil || db.pendingSync == nil {
-				t.Fatal("delayed light load")
-			}
-		} else {
-			if db.readTurn == nil || db.pendingSync != nil || db.readSlots != min(tc.readers*16, 256) {
-				t.Fatal("no bounded read interval")
-			}
-			if tc.exhaust {
-				db.finishReadTurnLocked()
-				if db.pendingSync == nil {
-					t.Fatal("no admission after read quota")
-				}
-			}
-		}
-		db.publication.Unlock()
-		select {
-		case <-w.ready:
-		case <-time.After(5 * time.Second):
-			t.Fatal("no admission without further readers")
-		}
 	}
 }

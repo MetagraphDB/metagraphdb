@@ -29,6 +29,16 @@ func newVisibility(tx *db.MetagraphDb, s *sec.Session) (*visibility, error) {
 	return &visibility{s: s, names: c.typeNames(), allowed: map[gid]bool{}, fragments: map[gid]gid{}, blockedTraversal: map[uint64]bool{}}, nil
 }
 
+// IsPointProjection reports whether a read depends only on one literal
+// entity and directly projected fields.
+func IsPointProjection(plan *query.Plan) bool {
+	if plan == nil || plan.Source() == nil || plan.Source().Input() == nil || plan.Source().Input().Kind() != query.OP_ID_LITERAL {
+		return false
+	}
+	_, ok := pointProjection(plan)
+	return ok
+}
+
 // Only plans whose entire dependency set is known may use a restricted
 // projection. In particular a subquery or another set branch could otherwise
 // read an unrelated entity which has never passed a visibility check.

@@ -510,4 +510,10 @@ Set gRPC request metadata `metagraph-write-timing` to `1` for a successful commi
 
 The existing `commit-ns` and `commit-wait-ns` fields remain available. In standalone mode they describe Pebble commit time and the wait included in it. On a primary the first covers the entire coordinator call, the second is zero. Sum only execute, finalize, publication and release to avoid double counting. RPC duration also includes query parsing and transport.
 
-New snapshots wait for WAL acknowledgement during a commit. If at least four readers were waiting at publication and more writes are queued, the server allows extra reads before starting the next group. Each waiting reader contributes up to 16 extra snapshots, capped at 256 total. A 2 ms timer ends the interval even if nobody claims the prepared snapshots. Actual latency depends on scheduling. An uncontended write proceeds without a timer. Standalone groups admit up to 32 batches and 8 MiB combined. A larger single batch runs alone.
+### Snapshot publication
+
+Ordinary reads pin the last published generation. During WAL sync new readers can immediately use the previous version. Following a successful write response, a new read on the same instance sees that write or a later state. Long reads retain older versions until the last reference is released.
+
+Standalone groups admit up to 32 ready batches and 8 MiB combined. A larger single batch runs alone. If multiple queued batches together fit in 4 KiB, the server merges the selected group into a single Pebble commit. Otherwise each batch commits separately. Success responses follow publication of the whole group. There is no batching timer. For merged batches, `commit-ns` and `commit-wait-ns` describe the shared commit. [Replication](replication.en.md) preserves individual transaction positions.
+
+For simple field projections by literal ID without parameters, catalog binding or an RBAC session, the server reuses up to 256 plans with at most 1,024 bytes of text each. Changed limits trigger recompilation. Each invocation reads its own snapshot. During write requests the service limits concurrent execution of these projections to half of GOMAXPROCS rounded down, with a minimum of one. Queued reads respect cancellation and deadlines.

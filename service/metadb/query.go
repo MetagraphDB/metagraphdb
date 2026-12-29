@@ -49,10 +49,20 @@ func (m *MetaDBService) query(ctx context.Context, req *pb.QueryRequest) (_ *pb.
 	if format != pb.QueryGraphIdFormat_QUERY_GRAPH_ID_FORMAT_UNSPECIFIED && format != pb.QueryGraphIdFormat_QUERY_GRAPH_ID_FORMAT_TEXT {
 		return nil, status.Errorf(codes.InvalidArgument, "неизвестный формат GraphID: %d", format)
 	}
-	stage = "parameters"
-	inputs, err := queryinput.Decode(req, wireBytes, limits)
-	if err != nil {
-		return nil, err
+	// Never reuse a plan that could contain another request's bindings.
+	var inputs query.Inputs
+	var plan *query.Plan
+	cacheable := textBytes <= 1024 && len(req.GetParameters()) == 0 && len(req.GetTypedParameters()) == 0 && security.Current(ctx) == nil
+	if cacheable {
+		plan = m.points.lookup(req.GetText(), limits)
+	}
+	simplePoint := plan != nil
+	if plan == nil {
+		stage = "parameters"
+		inputs, err = queryinput.Decode(req, wireBytes, limits)
+		if err != nil {
+			return nil, err
+		}
 	}
 	stage = "compile"
 	repl := m.Mdb.Replication()
@@ -70,10 +80,15 @@ func (m *MetaDBService) query(ctx context.Context, req *pb.QueryRequest) (_ *pb.
 		return repl.Wait(ctx, tokens[0])
 	}
 	waited := false
-	cmd, err := query.ParseCatalog(req.GetText(), limits)
-	var plan *query.Plan
-	if err == nil && cmd == nil {
+	var cmd *query.CatalogCommand
+	if plan == nil {
+		cmd, err = query.ParseCatalog(req.GetText(), limits)
+	}
+	if plan == nil && err == nil && cmd == nil {
 		plan, err = query.CompileRequest(req.GetText(), inputs)
+		if cacheable && err == nil {
+			simplePoint = m.points.remember(req.GetText(), limits, plan)
+		}
 		if pending, mutation := query.PendingCatalog(req.GetText(), err); pending && m.Mdb != nil && m.Mdb.Metastore != nil {
 			// A stored name may first exist at the requested LSN.
 			if err := wait(mutation, query.IsExplainRequest(req.GetText())); err != nil {
@@ -103,6 +118,15 @@ func (m *MetaDBService) query(ctx context.Context, req *pb.QueryRequest) (_ *pb.
 	}
 	if s := security.Current(ctx); s != nil && plan != nil && (plan.IsProfile() || plan.IsExplain()) && !s.Can("system", "", "monitor") {
 		return nil, security.Denied
+	}
+	if write {
+		m.points.writers.Add(1)
+		defer m.points.writers.Add(-1)
+	} else if simplePoint && m.points.writers.Load() > 0 {
+		if err := m.points.acquire(ctx); err != nil {
+			return nil, err
+		}
+		defer m.points.release()
 	}
 	response := &pb.QueryResponse{}
 	limit := m.queryResultLimit()

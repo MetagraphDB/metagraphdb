@@ -123,6 +123,8 @@ A new replica streams physical key-value pairs and the LSN from one consistent P
 
 Physical transaction operations follow in LSN order in chunks up to 256 KiB. SHA-256 checks the header and data. The replica commits changes and position atomically and acknowledges persistence in its next window request. After a disconnect it reconnects in one second with the persisted LSN.
 
+The master publishes a snapshot of graph, indexes and journal after local WAL sync. Each transaction in a group keeps its own LSN. The slave applies entries sequentially and publishes each completed change with its position. Ordinary reads during sync use the previous published snapshot. To read on a slave after a master write, pass `metagraph-min-position`. A master acknowledgement alone cannot guarantee slave freshness.
+
 `log_retention_bytes` caps retained payload, keeping at least the last group. Actual disk usage depends on WAL and compaction. Missing history triggers a fresh snapshot. Size the log to cover writes during full transfer and loading to avoid repeated reloads.
 
 ## Manual failover
@@ -133,7 +135,7 @@ Physical transaction operations follow in LSN order in chunks up to 256 KiB. SHA
 4. Stop other replicas and set the new address and `epoch: 2`. They reload on restart. Old read tokens expire. Rejoin the old primary as a replica only with an empty directory. Keep its old data for reconciliation.
 5. Verify positions via local sockets or `Metadata` (when client access is allowed) and redirect writes to the new primary.
 
-See [replication.proto](../service/replication/pb/replication.proto). Use `service/replication/generate.sh` with protoc, protoc-gen-go and protoc-gen-go-grpc. Run `go test ./...` and `go test -race -run 'Replication|TestPebbleSnapshotWaitsForWAL' ./lib/... ./service/...`.
+See [replication.proto](../service/replication/pb/replication.proto). Use `service/replication/generate.sh` with protoc, protoc-gen-go and protoc-gen-go-grpc. Run `go test ./...` and `go test -race -run 'Replication|TestPebbleSnapshotDuringWAL|TestPublishedSnapshot' ./lib/... ./service/...`.
 
 ## Journal size and record format
 

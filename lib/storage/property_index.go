@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"errors"
 
 	"github.com/cockroachdb/pebble"
@@ -36,6 +37,11 @@ func (v *PebbleView) invalidatePropertyIndexes() error {
 func (s *PebbleStore) IndexRange(prefix []byte, visit func([]byte) error) (err error) {
 	if s.space != PebbleMetadata || !bytes.HasPrefix(prefix, []byte(PropertyIndexPrefix)) {
 		return errors.New("invalid property index range")
+	}
+	if db := s.DirectDB(); db != nil {
+		return db.WithView(context.Background(), false, func(v *PebbleView) error {
+			return NewPebbleStore(v, s.space).IndexRange(prefix, visit)
+		})
 	}
 	if s.view.tx != nil {
 		if err = s.LockForUpdate(prefix); err != nil {

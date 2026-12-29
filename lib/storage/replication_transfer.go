@@ -66,12 +66,13 @@ func (r *Replication) Export(ctx context.Context, peer Position, send SendTransf
 		case <-changed:
 		}
 	}
-	snap, err := r.db.syncedSnapshot(ctx)
+	published, err := r.db.syncedSnapshot(ctx)
 	if err != nil {
 		return err
 	}
 	defer r.db.active.Done()
-	defer snap.Close()
+	defer published.release()
+	snap := published.snap
 	s, err := readReplicaState(snap)
 	if err != nil {
 		return err
