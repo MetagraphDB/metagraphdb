@@ -15,6 +15,9 @@ NAMES = {
     "edges": "Вложенные рёбра, 32 ID",
     "wide": "Все узлы, 1 024 ID",
     "tree": "Обход 1–3, COUNT",
+    "widefixed": "Все узлы, 250 + 200",
+    "treefixed": "Обход 1–3, 100 + 200",
+    "edgesfixed": "Вложенные рёбра, 600 + 200",
     "hot": "Общая пара, чтение + запись",
     "move": "Разные пары, только MOVE",
     "hotmove": "Общая пара, только MOVE",
@@ -25,13 +28,29 @@ def load(name):
     return [json.loads(line) for line in (DATA / name).read_text().splitlines()]
 
 
-runs = load("runs.jsonl") + load("controls.jsonl") + load("repeat/runs.jsonl")
-alloc = load("alloc.jsonl")
+runs = load("runs.jsonl")
+for extra in ("controls.jsonl", "repeat/runs.jsonl", "fixed/runs.jsonl"):
+    if (DATA / extra).exists():
+        runs.extend(load(extra))
+NAMES = {key: name for key, name in NAMES.items() if any(r["Case"] == key for r in runs)}
+paired = "Variant" in runs[0]
+if paired:
+    alloc = [dict(r, Variant=variant)
+             for variant, name in (("before", "before-alloc.jsonl"), ("after", "alloc.jsonl"))
+             for r in load(name) if r["New"]]
+else:
+    alloc = load("alloc.jsonl")
+
+
+def is_new(row):
+    if "Variant" in row:
+        return row["Variant"] == "after"
+    return row.get("NewRead", row.get("New"))
 
 
 def values(case, metric, series=runs):
     return [
-        [metric(r) for r in series if r["Case"] == case and r.get("NewRead", r.get("New")) == new]
+        [metric(r) for r in series if r["Case"] == case and is_new(r) == new]
         for new in (False, True)
     ]
 
@@ -115,9 +134,13 @@ def spread():
 
 if __name__ == "__main__":
     print("# Измерения MDB Query 0.13\n")
-    print("Слева прежний синтаксис, справа новый. Показаны медианы прогонов. "
-          "Для скорости лучше больше, для задержки и памяти лучше меньше. "
-          "[Методика и выводы](README.md)\n")
+    if paired:
+        print("Слева до оптимизаций, справа после. Обе версии используют операторы вложенности. "
+              "Показаны медианы прогонов. [Методика и выводы](p0.md)\n")
+    else:
+        print("Слева прежний синтаксис, справа новый. Показаны медианы прогонов. "
+              "Для скорости лучше больше, для задержки и памяти лучше меньше. "
+              "[Методика и выводы](README.md)\n")
     print("## Чтение\n")
     speed("Read")
     print("\n## Запись\n")
