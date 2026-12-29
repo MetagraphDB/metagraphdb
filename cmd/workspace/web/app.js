@@ -4,6 +4,13 @@ MATCH MEMBER m IN FRAGMENT f
 RETURN f, m
 ORDER BY m._id LIMIT 100`;
 const overviewQuery = "FROM METAGRAPH AS x\nRETURN x";
+let nestingAvailable = false;
+const nestingExamples = {
+  "Рёбра внутри рёбер":
+    "FROM EDGE AS payment\nMATCH [payment] >> [step]\nRETURN payment.name AS paymentName, step.name AS operation, step.latency_ms AS ms LIMIT 50",
+  "Узлы по уровням":
+    "FROM NODE('node-1:1') AS root\nMATCH (root) >>{1,4} (n) WITH DEPTH AS d\nRETURN n.name AS item, d AS depth ORDER BY depth, item LIMIT 100",
+};
 const examples = {
   "Вся структура": overviewQuery,
   "Группы узлов": "FROM NODE AS n\nRETURN n.kind, COUNT(*) AS total\nGROUP BY n.kind ORDER BY total DESC",
@@ -138,7 +145,7 @@ enableQueryCompletion(query, $("completions"), async (field) => {
   const { rows } = await res.json();
   if (target !== activeConnection || workspace.ended()) return [];
   return [...new Set((rows?.rows || []).map((row) => row.values[1].stringValue))];
-});
+}, () => nestingAvailable);
 query.oninput = () => {
   highlight();
   markChanges();
@@ -156,6 +163,9 @@ function populateExamples() {
   menu.replaceChildren(menu.firstElementChild);
   for (const [name, text] of Object.entries(examples)) {
     if (!offline || Object.hasOwn(offline, text)) $("examples").add(new Option(tr(name), name));
+  }
+  if (nestingAvailable && !offline) {
+    for (const name of Object.keys(nestingExamples)) menu.add(new Option(tr(name), name));
   }
   const collectionsGroup = document.createElement("optgroup");
   collectionsGroup.label = tr("Коллекции и подзапросы");
@@ -179,7 +189,7 @@ populateExamples();
 $("examples").onchange = (e) => {
   if (!pending) {
     const template = writeExamples[e.target.value] ?? typeExamples[e.target.value];
-    const text = template?.text ?? examples[e.target.value] ?? collectionExamples[e.target.value];
+    const text = template?.text ?? examples[e.target.value] ?? nestingExamples[e.target.value] ?? collectionExamples[e.target.value];
     if (offline) {
       editor(text);
       run();
@@ -932,6 +942,8 @@ async function connect() {
   try {
     const info = await request("/connect", workspace.p.address);
     activeConnection = workspace.p.address;
+    nestingAvailable = supportsNesting(info.queryLanguageVersion);
+    populateExamples();
     $("error").hidden = true;
     statusMessage(
       "ok",

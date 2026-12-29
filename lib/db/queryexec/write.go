@@ -147,7 +147,9 @@ func writeTargets(plan *query.WritePlan) []writeTarget {
 		// Edges and memberships change indexes only. Keep the owner alive,
 		// upgrading upfront if any other step also mutates its record.
 		exclusive := step.Op != query.WRITE_CREATE_EDGE && step.Op != query.WRITE_ADD_MEMBERSHIP && step.Op != query.WRITE_REMOVE_MEMBERSHIP
-		for _, ref := range []query.EntityRef{step.Target, step.Other, step.End} {
+		for index, ref := range []query.EntityRef{step.Target, step.Other, step.End} {
+			// A first inclusion can assign a fragment to this owner.
+			lockWrite := exclusive || step.ByOwner && index == 1 && step.Op == query.WRITE_ADD_MEMBERSHIP
 			if ref.Kind == 0 {
 				continue
 			}
@@ -160,12 +162,12 @@ func writeTargets(plan *query.WritePlan) []writeTarget {
 			}
 			if !ref.ID.FromRow {
 				id := ref.ID.Value.GraphID
-				modes[id] = exclusive || modes[id]
+				modes[id] = lockWrite || modes[id]
 				continue
 			}
 			for row := 0; row < plan.RowCount(); row++ {
 				id := plan.Input(row, ref.ID).GraphID
-				modes[id] = exclusive || modes[id]
+				modes[id] = lockWrite || modes[id]
 			}
 		}
 		for _, id := range step.MemberIDs() {
@@ -249,7 +251,7 @@ func (e *execution) runWriteRows(queryPlan *query.Plan, columns []query.Column, 
 			continue
 		}
 		match := steps[split]
-		ids, err := e.selectWriteIDs(match.Selection, &budget, true)
+		ids, err := e.selectWriteIDs(match.Selection, slots, &budget, true)
 		if err != nil {
 			return &WriteError{Row: row + 1, Offset: match.Offset, Op: match.Op.String(), Err: err}
 		}
@@ -344,7 +346,7 @@ func (e *execution) performWrite(plan *query.WritePlan, row int, slots bindings,
 		store(cmd.Result.GraphId())
 		return e.created(cmd.Result.GraphId())
 	case query.WRITE_CREATE_FRAGMENT:
-		id, err := e.createWriteFragment(resolve(step.Target), step, budget)
+		id, err := e.createWriteFragment(resolve(step.Target), step, slots, budget)
 		if err != nil {
 			return err
 		}
@@ -404,15 +406,33 @@ func (e *execution) performWrite(plan *query.WritePlan, row int, slots bindings,
 		}
 		e.markChanged(id)
 		return e.setEntityType(id, step.EntityType, add)
-	case query.WRITE_ADD_MEMBERSHIP:
-		cmd := commands.AddToFragment{EntityId: resolve(step.Target), FragmentId: resolve(step.Other)}
-		err := cmd.Execute(e.db, e.ctx)
-		if step.Conditional && (errors.Is(err, repo.ErrNodeAlreadyInFragment) || errors.Is(err, repo.ErrEdgeAlreadyInFragment)) {
-			return nil
+	case query.WRITE_ADD_MEMBERSHIP, query.WRITE_REMOVE_MEMBERSHIP:
+		fragment := resolve(step.Other)
+		if step.ByOwner {
+			if step.End.Kind != 0 && resolve(step.End) == fragment {
+				return fmt.Errorf("%w: MOVE требует другого владельца", ErrPrecondition)
+			}
+			var err error
+			fragment, err = e.membershipFragment(fragment, step.Op == query.WRITE_ADD_MEMBERSHIP, budget)
+			if err != nil {
+				return err
+			}
+			if fragment.Undefined() {
+				if step.Conditional {
+					return nil
+				}
+				return fmt.Errorf("%w: включение отсутствует", ErrPrecondition)
+			}
 		}
-		return membershipWriteError(err)
-	case query.WRITE_REMOVE_MEMBERSHIP:
-		cmd := commands.RemoveFromFragment{EntityId: resolve(step.Target), FragmentId: resolve(step.Other)}
+		if step.Op == query.WRITE_ADD_MEMBERSHIP {
+			cmd := commands.AddToFragment{EntityId: resolve(step.Target), FragmentId: fragment}
+			err := cmd.Execute(e.db, e.ctx)
+			if step.Conditional && (errors.Is(err, repo.ErrNodeAlreadyInFragment) || errors.Is(err, repo.ErrEdgeAlreadyInFragment)) {
+				return nil
+			}
+			return membershipWriteError(err)
+		}
+		cmd := commands.RemoveFromFragment{EntityId: resolve(step.Target), FragmentId: fragment}
 		err := cmd.Execute(e.db, e.ctx)
 		if step.Conditional && (errors.Is(err, repo.ErrNodeNotInFragment) || errors.Is(err, repo.ErrEdgeNotInFragment) || errors.Is(writeTargetError(err), ErrWriteTarget)) {
 			return nil

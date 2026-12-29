@@ -22,7 +22,7 @@ const mdbWords = new Set(
 
 // Scan the raw query so escapes in quoted literals and // inside strings
 // stay intact. Escape every slice before adding markup to the overlay.
-const mdbTokens = /\/\/[^\r\n]*|'(?:\\[^\n\r]|[^\\'\r\n])*'?|[$.]?[a-zA-Z_]\w*/g;
+const mdbTokens = />>|<<|\/\/[^\r\n]*|'(?:\\[^\n\r]|[^\\'\r\n])*'?|[$.]?[a-zA-Z_]\w*/g;
 function queryMarkup(text, escape) {
   let html = "",
     start = 0;
@@ -30,14 +30,19 @@ function queryMarkup(text, escape) {
     const word = match[0];
     html += escape(text.slice(start, match.index));
     const literal = word.startsWith("'") || word.startsWith("//");
-    const tag = literal ? "i" : mdbWords.has(word.toUpperCase()) ? "b" : "";
+    const tag = literal ? "i" : mdbWords.has(word.toUpperCase()) || word === ">>" || word === "<<" ? "b" : "";
     html += tag ? `<${tag}>${escape(word)}</${tag}>` : escape(word);
     start = match.index + word.length;
   }
   return html + escape(text.slice(start));
 }
 
-function querySuggestions(text, cursor) {
+function supportsNesting(version) {
+  const [major, minor] = String(version).split(".").map(Number);
+  return major > 0 || (major === 0 && minor >= 13);
+}
+
+function querySuggestions(text, cursor, nesting = true) {
   let prefix = "",
     start = cursor,
     end = cursor;
@@ -62,6 +67,9 @@ function querySuggestions(text, cursor) {
   ) {
     return { typePrefix: prefix, start, end };
   }
+  if (nesting && !prefix && /(?:\)|\])\s*$/.test(before) && /\b(?:MATCH|MOVE|ADD|REMOVE)\b[^;]*$/i.test(before)) {
+    return { words: [">>", "<<", ...mdbWords], start, end };
+  }
   let candidates = mdbWords;
   if (/\bCREATE\s+TYPE\s+\w+\s+ON\s+(?:NODE|EDGE)\s+$/i.test(before)) candidates = ["AS", "EXPLICIT"];
   else if (/\bCREATE\s+(?:NODE|EDGE)\s+OF\s+$/i.test(before)) candidates = ["TYPE"];
@@ -69,7 +77,7 @@ function querySuggestions(text, cursor) {
   return words.length ? { words, start, end } : null;
 }
 
-function enableQueryCompletion(input, menu, loadTypes) {
+function enableQueryCompletion(input, menu, loadTypes, nesting = () => true) {
   let options, selected;
   function close() {
     options = undefined;
@@ -91,7 +99,7 @@ function enableQueryCompletion(input, menu, loadTypes) {
   async function open() {
     close();
     if (input.selectionStart !== input.selectionEnd) return;
-    options = querySuggestions(input.value, input.selectionStart);
+    options = querySuggestions(input.value, input.selectionStart, nesting());
     const prefix = input.value.slice(0, input.selectionStart);
     const field = prefix.match(/\b([A-Za-z_]\w*)\.(\w*)$/);
     if (
@@ -164,4 +172,4 @@ function enableQueryCompletion(input, menu, loadTypes) {
   });
 }
 
-if (typeof module !== "undefined") module.exports = { queryMarkup, querySuggestions, enableQueryCompletion };
+if (typeof module !== "undefined") module.exports = { supportsNesting, queryMarkup, querySuggestions, enableQueryCompletion };

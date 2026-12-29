@@ -6,6 +6,8 @@ const english = {
   ". Добавьте объекты рёбер в результат запроса.": ". Include edge objects in the query result.",
   "Вся структура": "Full graph",
   "Группы узлов": "Node groups",
+  "Рёбра внутри рёбер": "Edges inside edges",
+  "Узлы по уровням": "Nodes by depth",
   "Соседи участников": "Neighbors of members",
   "Свойства в базе": "Database properties",
   "Объявленные типы": "Declared types",

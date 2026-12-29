@@ -50,7 +50,7 @@ ORDER BY hops
 
 ```text
 FROM EDGE AS payment WHERE payment.name = 'платёж'
-MATCH MEMBER EDGE step IN FRAGMENT FRAGMENT_BY_ID(payment._fragment)
+MATCH [payment] >> [step]
 RETURN payment.latency_ms AS payment_ms,
        step.name AS operation, step.latency_ms AS step_ms
 ```
@@ -59,7 +59,7 @@ RETURN payment.latency_ms AS payment_ms,
 | ---: | --- | ---: |
 | 84 | проверка | 41 |
 
-`payment._fragment` содержит идентификатор графа платежа. `MATCH MEMBER EDGE` выбирает входящие в него рёбра. Задержки взяты из [демоданных](../cmd/workspace/demo/demo.mdb).
+В MDB Query 0.13 шаблон `[payment] >> [step]` выбирает рёбра непосредственно внутри ребра платежа. Задержки взяты из [демоданных](../cmd/workspace/demo/demo.mdb).
 
 ## Принадлежность банка
 
@@ -67,8 +67,12 @@ RETURN payment.latency_ms AS payment_ms,
 
 ```text
 FROM NODE AS bank WHERE bank.name = 'Банк'
-MATCH FRAGMENT f CONTAINING bank DIRECTLY
-RETURN f._owner AS owner, bank._id AS bank_id
+MATCH (bank) << (shop)
+RETURN shop._id AS owner, bank._id AS bank_id
+UNION ALL
+FROM NODE AS bank WHERE bank.name = 'Банк'
+MATCH (bank) << [payment]
+RETURN payment._id AS owner, bank._id AS bank_id
 ```
 
 В двух строках совпадает `bank_id`, а `owner` различается. В одном случае граф принадлежит узлу магазина, в другом — ребру платежа.

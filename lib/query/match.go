@@ -40,37 +40,47 @@ func (p *compiler) fragmentScopeAt(depth int) (*Expr, error) {
 }
 
 func (p *compiler) match() (Match, error) {
-	if p.bindingType != TYPE_NODE {
-		return Match{}, problem(p.current, "MATCH требует узел во FROM")
-	}
 	if p.current.kind == tokenWord {
+		if p.bindingType != TYPE_NODE {
+			return Match{}, problem(p.current, "путь требует начальный узел")
+		}
 		return p.pathMatch()
 	}
+	if p.bindingType != TYPE_NODE && p.bindingType != TYPE_EDGE {
+		return Match{}, problem(p.current, "MATCH требует узел или ребро во FROM")
+	}
+	if p.bindingType == TYPE_EDGE && p.current.kind == tokenOpen {
+		p.fixedBindings = p.visibleBindings()
+		pattern, err := p.boundPattern(1)
+		return Match{Fixed: pattern}, err
+	}
 	start := p.current
-	binding, filter, err := p.matchNode()
+	binding, kind, filter, err := p.patternObject()
 	if err != nil {
 		return Match{}, err
 	}
-	if binding != p.binding {
-		return Match{}, problem(start, "шаблон должен начинаться с узла из FROM")
+	if binding.text != p.binding || kind != p.bindingType {
+		return Match{}, problem(start, "шаблон должен начинаться с привязки FROM, (узел) или [ребро]")
 	}
 	return p.fixedMatch(filter)
 }
 
-// A leading typed pattern scans the same nodes as FROM NODE AS n MATCH
-// (n:T). Resolve its anchor before declaring any other pattern variables.
+// A leading typed pattern scans entities of the declared kind.
 func (p *compiler) typedMatchSource(plan *Plan) error {
 	start := p.current
 	p.advance()
-	name, filter, err := p.matchNode()
+	name, kind, filter, err := p.patternObject()
 	if err != nil {
 		return err
 	}
 	if filter.Type == nil {
-		return problem(start, "MATCH без FROM требует начальную вершину с типом")
+		return problem(start, "MATCH без FROM требует начальную сущность с типом")
 	}
 	plan.source = &Expr{kind: OP_SCAN_NODES, typ: TYPE_NODE}
-	p.binding, p.bindingType = name, TYPE_NODE
+	if kind == TYPE_EDGE {
+		plan.source = &Expr{kind: OP_SCAN_EDGES, typ: TYPE_EDGE}
+	}
+	p.binding, p.bindingType = name.text, kind
 	plan.match, err = p.fixedMatch(filter)
 	plan.hasMatch = true
 	return err
@@ -137,7 +147,7 @@ func (p *compiler) readDepth() (int, error) {
 	depth := p.current
 	value, err := strconv.Atoi(depth.text)
 	if depth.kind != tokenInteger || err != nil || value > p.limits.MatchMaxDepth || strconv.Itoa(value) != depth.text {
-		return 0, problem(depth, "граница должна быть целым числом от 0 до 64")
+		return 0, problem(depth, "граница должна быть целым числом от 0 до "+strconv.Itoa(p.limits.MatchMaxDepth))
 	}
 	p.advance()
 	return value, nil

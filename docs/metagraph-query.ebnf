@@ -1,4 +1,4 @@
-// Язык запросов Metagraph-DB 0.12
+// Язык запросов Metagraph-DB 0.13
 // Начальное правило Query описывает текст одного вызова Query.
 // Грамматика отражает реализованный синтаксис lib/query. Семантика запросов,
 // ограничения исполнения и контракт API описаны в query-contract.md.
@@ -16,8 +16,9 @@ ReadQuery = ReadBranch { SetOperator ReadBranch } .
 SetOperator = "UNION" [ "ALL" ] | "INTERSECT" | "EXCEPT" .
 ReadBranch = ( FromHead | TypedMatchHead ) ReadTail .
 FromHead = "FROM" ReadSource "AS" Identifier [ WhereClause ] [ ScopedMatch ] .
-TypedMatchHead = "MATCH" "(" Identifier PatternType [ PatternProperties ] ")"
-                 [ FixedSteps ] [ WhereClause ] .
+TypedMatchHead = "MATCH" ( "(" Identifier PatternType [ PatternProperties ] ")"
+                         | "[" Identifier PatternType [ PatternProperties ] "]" )
+                 [ MixedSteps [ DepthBinding ] ] [ WhereClause ] .
 ReadTail = { Stage } "RETURN" ReadProjections [ OrderClause ] [ PageClauses ] .
 // Формы в круглых скобках и полный запрос в предикате EXISTS начинаются с FROM.
 FromQuery = FromHead ReadTail { SetOperator ReadBranch } .
@@ -30,7 +31,7 @@ Stage = [ "OPTIONAL" ] "MATCH" ( GraphPattern | FragmentPatternWithDepth ) [ Whe
 ReadSource = "NODE" | "EDGE" | "FRAGMENT" | "METAGRAPH"
            | "TYPE" "(" TypeName ")" | "VIEW" "(" CatalogName ")"
            | FragmentSource | Expression .
-ScopedMatch = FragmentScope "{" "MATCH" GraphPattern [ WhereClause ] "}" [ WhereClause ] .
+ScopedMatch = FragmentScope "{" "MATCH" ( NamedNode FixedSteps | FilteredNode | WalkPattern | PathPattern ) [ WhereClause ] "}" [ WhereClause ] .
 FragmentScope = "IN" "FRAGMENT" ScopeTarget [ TransitiveScope ] .
 TransitiveScope = "TRANSITIVELY" [ MaxFragmentDepth ] .
 ScopeTarget = "(" IDExpression ")" | NonParenthesizedExpression .
@@ -116,14 +117,19 @@ LimitClause = "LIMIT" RowCount .
 OffsetClause = "OFFSET" RowCount .
 RowCount = unsigned | "-" zero | parameter .
 
-// Первый узел обычного графового MATCH уже связан. Новая ветвь после запятой
-// начинается со связанного узла. Повтор имени требует совпадения сущности.
-// Верхняя граница не меньше нижней. Фиксированный шаблон — до 64 переходов.
-// Карты свойств проверяют все условия одновременно. Имена в карте уникальны.
-// Аргумент конструктора в карте должен быть постоянным.
-
-GraphPattern = FixedPattern | WalkPattern | PathPattern .
-FixedPattern = NamedNode FixedSteps | FilteredNode .
+// Старт со связанного узла или ребра. Связанное ребро также задаёт оба конца.
+// DepthBinding требует одну ветвь с переходом вложенности в конце.
+// Сумма верхних границ и обычных шагов ветви ограничена match_max_depth.
+// Ветвь после запятой начинается со связанной сущности. Повтор имени требует совпадения ID.
+// Карта объединяет все проверки. Имена уникальны, аргументы конструкторов постоянны.
+GraphPattern = FixedPattern [ DepthBinding ] | WalkPattern | PathPattern .
+FixedPattern = PatternObject MixedSteps | FilteredNode | FilteredEdge .
+PatternObject = NamedNode | NamedEdge .
+NamedEdge = "[" Identifier [ PatternType ] [ PatternProperties ] "]" .
+FilteredEdge = "[" Identifier ( PatternType [ PatternProperties ] | PatternProperties ) "]" .
+MixedSteps = MixedStep { MixedStep } { "," PatternObject MixedStep { MixedStep } } .
+MixedStep = FixedStep | Inclusion [ "{" depth [ "," depth ] "}" ] PatternObject .
+Inclusion = ">>" | "<<" .
 FixedSteps = FixedStep { FixedStep } { "," FixedBranch } .
 FixedBranch = NamedNode FixedStep { FixedStep } .
 FixedStep = DirectedEdge TargetNode .
@@ -285,7 +291,7 @@ IfNotExists = "IF" "NOT" "EXISTS" .
 Endpoints = "FROM" NodeReference "TO" NodeReference .
 OfType = "OF" "TYPE" TypeName { "," TypeName } .
 CreateCommand = "CREATE" ( ( "NODE" [ OfType ] | "EDGE" [ OfType ] Endpoints )
-                            "AS" Identifier [ SetClause ]
+                            [ "IN" MetaReference ] "AS" Identifier [ SetClause ]
                           | "FRAGMENT" [ IfNotExists ] "FOR" MetaReference
                             [ "WITH" "MEMBERS" ( parameter | MemberSelection ) ]
                             "AS" Identifier ) .
@@ -294,20 +300,23 @@ UpdateCommand = "UPDATE" [ IfExists ] MetaReference SetClause .
 SetClause = "SET" ( Assignment { "," Assignment } | WriteMap | parameter ) .
 WriteMap = "{" AttributeName ":" AttributeValue { "," AttributeName ":" AttributeValue } "}" .
 Assignment = [ Identifier "." ] AttributeName "=" AttributeValue .
-AddCommand = "ADD" [ IfNotExists ] ( MetaReference "TO" FragmentReference
+WriteObject = "(" Identifier ")" | "[" Identifier "]" .
+DirectPair = WriteObject Inclusion WriteObject .
+AddCommand = "ADD" [ IfNotExists ] ( DirectPair | MetaReference "TO" FragmentReference
                                    | "TYPE" TypeName "TO" MetaReference ) .
-RemoveCommand = "REMOVE" [ IfExists ] ( Identifier "." AttributeName
+RemoveCommand = "REMOVE" [ IfExists ] ( DirectPair | Identifier "." AttributeName
                          | "TYPE" TypeName "FROM" MetaReference
                          | MetaReference "FROM" FragmentReference ) .
 DeleteCommand = "DELETE" [ IfExists ] EntityReference [ "CASCADE" ] .
-MoveCommand = "MOVE" MetaReference "FROM" FragmentReference "TO" FragmentReference .
+MoveCommand = "MOVE" ( DirectPair "TO" WriteObject
+                     | MetaReference "FROM" FragmentReference "TO" FragmentReference ) .
 RewireCommand = "REWIRE" EdgeReference Endpoints .
 CopyCommand = "COPY" ( MetaReference "AS" Identifier [ SetClause ]
                      | FragmentReference "FOR" MetaReference "AS" Identifier ) .
 MergeCommand = "MERGE" ( "NODE" | "EDGE" Endpoints ) "KEY" AttributeName "=" AttributeValue
                "AS" Identifier [ SetClause ] .
-WriteSelection = "MATCH" ( NamedNode | FixedPattern | ( "NODE" | "EDGE" | "FRAGMENT" ) "AS" Identifier
-                          | "NODE" "AS" Identifier FixedStep { FixedStep } { "," FixedBranch } )
+WriteSelection = "MATCH" ( PatternObject | FixedPattern | ( "NODE" | "EDGE" | "FRAGMENT" ) "AS" Identifier
+                          | "NODE" "AS" Identifier MixedSteps )
                  [ WhereClause ] .
 MemberSelection = "{" WriteSelection "RETURN" Identifier "}" .
 MatchMutation = WriteSelection ( "UPDATE" Identifier SetClause | "DELETE" Identifier [ "CASCADE" ]

@@ -17,6 +17,9 @@ type PatternFilter struct {
 }
 
 type PatternStep struct {
+	Nesting                    *NestingStep
+	FromKind                   ValueType
+	FromEdge                   bool
 	Branch                     PatternFilter
 	EdgeType, TargetType       *Constraint
 	From, Edge, To             int
@@ -27,6 +30,7 @@ type PatternStep struct {
 }
 
 type FixedPattern struct {
+	BindDepth    bool
 	Anchor       int
 	Start        PatternFilter
 	fragmentSeed *FragmentSeed
@@ -58,35 +62,71 @@ func (p *FixedPattern) describe(logical bool) string {
 	}
 	result := fmt.Sprintf("%s(%d %s steps)", op, len(p.steps), direction)
 	var filters []string
+	if p.hasNesting() {
+		result = fmt.Sprintf("%s(%d mixed steps)", op, len(p.steps))
+	}
+	for _, step := range p.steps {
+		if step.FromEdge {
+			result += " EdgeEndpoints"
+		}
+		if n := step.Nesting; n != nil {
+			label := "ExpandMembers"
+			if n.Up {
+				label = "ExpandOwners"
+			}
+			if n.Min != 1 || n.Max != 1 {
+				label = "ExpandHierarchy(" + label + ")"
+			} else if !step.NewTarget {
+				label = "CheckMembership"
+			}
+			if logical {
+				label = ">>"
+				if n.Up {
+					label = "<<"
+				}
+			}
+			result += fmt.Sprintf(" %s{%d,%d}", label, n.Min, n.Max)
+		}
+	}
+	if p.BindDepth {
+		result += " WithDepth"
+	}
 	if len(p.Start.Properties) != 0 {
 		filters = append(filters, "FilterStartProperty")
 	}
 	if p.Start.Type != nil {
 		filters = append(filters, "FilterStartType("+p.Start.Type.Name+")")
 	}
-	for _, step := range p.steps {
-		if step.Branch.Type != nil || step.TargetType != nil {
-			filters = append(filters, "FilterNodeType")
-			break
+	var nodeType, edgeType, nodeProps, edgeProps bool
+	describeFilter := func(kind ValueType, typ *Constraint, props []NodeProperty) {
+		if kind == TYPE_EDGE {
+			edgeType = edgeType || typ != nil
+			edgeProps = edgeProps || len(props) > 0
+		} else {
+			nodeType = nodeType || typ != nil
+			nodeProps = nodeProps || len(props) > 0
 		}
 	}
 	for _, step := range p.steps {
-		if step.EdgeType != nil {
-			filters = append(filters, "FilterEdgeType")
-			break
+		describeFilter(step.FromKind, step.Branch.Type, step.Branch.Properties)
+		target := TYPE_NODE
+		if step.Nesting != nil {
+			target = step.Nesting.Target
 		}
+		describeFilter(target, step.TargetType, step.Properties)
+		describeFilter(TYPE_EDGE, step.EdgeType, step.EdgeProperties)
 	}
-	for _, step := range p.steps {
-		if len(step.Properties)+len(step.Branch.Properties) != 0 {
-			filters = append(filters, "FilterNodeProperty")
-			break
-		}
+	if nodeType {
+		filters = append(filters, "FilterNodeType")
 	}
-	for _, step := range p.steps {
-		if len(step.EdgeProperties) != 0 {
-			filters = append(filters, "FilterEdgeProperty")
-			break
-		}
+	if edgeType {
+		filters = append(filters, "FilterEdgeType")
+	}
+	if nodeProps {
+		filters = append(filters, "FilterNodeProperty")
+	}
+	if edgeProps {
+		filters = append(filters, "FilterEdgeProperty")
 	}
 	if len(p.differences) != 0 {
 		filters = append(filters, "FilterDistinctNodes")
@@ -108,8 +148,8 @@ type patternBinding struct {
 }
 
 func (p *compiler) fixedMatch(filter PatternFilter) (Match, error) {
-	p.fixedBindings = map[string]patternBinding{p.binding: {typ: TYPE_NODE, step: -1}}
-	fixed, target, err := p.fixedPatternFrom(0, 1, filter)
+	p.fixedBindings = map[string]patternBinding{p.binding: {typ: p.bindingType, step: -1}}
+	fixed, target, err := p.fixedPatternFrom(p.fixedBindings[p.binding], 1, filter)
 	if err != nil {
 		return Match{}, err
 	}
@@ -117,7 +157,7 @@ func (p *compiler) fixedMatch(filter PatternFilter) (Match, error) {
 		return Match{Fixed: fixed}, nil
 	}
 	step := fixed.steps[0]
-	if step.NewTarget && !step.Incoming && step.Edge < 0 && step.EdgeType == nil && step.TargetType == nil && len(step.Properties)+len(step.EdgeProperties) == 0 {
+	if step.Nesting == nil && step.NewTarget && !step.Incoming && step.Edge < 0 && step.EdgeType == nil && step.TargetType == nil && len(step.Properties)+len(step.EdgeProperties) == 0 {
 		p.matchTarget = target.text
 		p.fixedBindings = nil
 		return Match{MaxDepth: 1}, nil
@@ -126,40 +166,51 @@ func (p *compiler) fixedMatch(filter PatternFilter) (Match, error) {
 }
 
 // fixedPatternFrom adds local slots after all already visible bindings.
-func (p *compiler) fixedPatternFrom(from, slots int, start PatternFilter) (*FixedPattern, token, error) {
-	fixed := &FixedPattern{bindings: slots, Anchor: from, Start: start}
+func (p *compiler) fixedPatternFrom(from patternBinding, slots int, start PatternFilter) (*FixedPattern, token, error) {
+	fixed := &FixedPattern{bindings: slots, Anchor: from.slot, Start: start}
 	if !p.startsStep() && (start.Type != nil || len(start.Properties) > 0) {
 		return fixed, token{}, nil
 	}
 	var branch PatternFilter
-	pathStart := 0
+	pathStart, length := 0, 0
 	for {
 		if len(fixed.steps) == p.limits.MatchMaxDepth {
 			return nil, token{}, problem(p.current, "слишком много переходов в MATCH")
 		}
-		step, target, err := p.fixedStep(fixed, from, pathStart)
+		if from.typ != TYPE_NODE && !p.nestingArrow() {
+			return nil, token{}, problem(p.current, "после ребра ожидается >> или <<")
+		}
+		step, target, err := p.fixedStep(fixed, from.slot, pathStart)
 		if err != nil {
 			return nil, token{}, err
 		}
-		step.Branch = branch
+		cost := 1
+		if step.Nesting != nil {
+			cost = step.Nesting.Max
+		}
+		if cost > p.limits.MatchMaxDepth-length {
+			return nil, token{}, problem(target, "глубина ветви MATCH превышает предел запроса")
+		}
+		length += cost
+		step.FromKind, step.Branch = from.typ, branch
 		branch = PatternFilter{}
 		fixed.steps = append(fixed.steps, step)
 		switch p.current.kind {
-		case tokenArrow, tokenDash, tokenIncomingArrow, tokenLeftArrow:
-			from = step.To
+		case tokenDown, tokenUp, tokenArrow, tokenDash, tokenIncomingArrow, tokenLeftArrow:
+			from = p.fixedBindings[target.text]
 		case tokenComma:
 			p.advance()
 			start := p.current
-			name, filter, err := p.matchNode()
+			name, kind, filter, err := p.patternObject()
 			if err != nil {
 				return nil, token{}, err
 			}
-			binding, ok := p.fixedBindings[name]
-			if !ok || binding.typ != TYPE_NODE {
-				return nil, token{}, problem(start, "следующая ветвь должна начинаться со связанной вершины")
+			binding, ok := p.fixedBindings[name.text]
+			if !ok || binding.typ != kind {
+				return nil, token{}, problem(start, "следующая ветвь должна начинаться со связанного узла или ребра")
 			}
 			branch = filter
-			from, pathStart = binding.slot, len(fixed.steps)
+			from, pathStart, length = binding, len(fixed.steps), 0
 		default:
 			return fixed, target, nil
 		}
@@ -168,6 +219,9 @@ func (p *compiler) fixedPatternFrom(from, slots int, start PatternFilter) (*Fixe
 
 func (p *compiler) fixedStep(fixed *FixedPattern, from, pathStart int) (PatternStep, token, error) {
 	step := PatternStep{From: from, Edge: -1, PathStart: pathStart}
+	if p.nestingArrow() {
+		return p.nestingStep(fixed, step)
+	}
 	var edgeFilter PatternFilter
 	edge, incoming, err := p.fixedEdge(&edgeFilter, nil)
 	step.EdgeType, step.EdgeProperties = edgeFilter.Type, edgeFilter.Properties
@@ -200,7 +254,7 @@ func (p *compiler) fixedStep(fixed *FixedPattern, from, pathStart int) (PatternS
 
 func (p *compiler) startsStep() bool {
 	switch p.current.kind {
-	case tokenArrow, tokenDash, tokenIncomingArrow, tokenLeftArrow:
+	case tokenDown, tokenUp, tokenArrow, tokenDash, tokenIncomingArrow, tokenLeftArrow:
 		return true
 	}
 	return false

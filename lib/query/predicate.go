@@ -432,19 +432,11 @@ func (p *compiler) existsPredicate(depth int) (*Predicate, error) {
 		result.Stream, result.StreamSlot = stream, slots
 		inner.fixedBindings[name] = patternBinding{typ: fragmentBindingType(stream.kind), slot: slots}
 	} else {
-		start := inner.current
-		name, filter, err := inner.matchNode()
+		pattern, err := inner.boundPattern(slots)
 		if err != nil {
 			return nil, err
 		}
-		anchor, ok := inner.fixedBindings[name]
-		if !ok || anchor.typ != TYPE_NODE {
-			return nil, problem(start, "EXISTS требует связанный стартовый узел")
-		}
-		result.Pattern, _, err = inner.fixedPatternFrom(anchor.slot, slots, filter)
-		if err != nil {
-			return nil, err
-		}
+		result.Pattern = pattern
 	}
 	var err error
 	if result.Condition, err = inner.where(depth); err != nil {

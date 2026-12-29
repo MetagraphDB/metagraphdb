@@ -329,14 +329,22 @@ func (fr *FragmentRepository) Close() error {
 	return nil
 }
 
+func hasMembership(store *storage.PebbleStore, key []byte) (bool, error) {
+	_, err := store.GetBytes(key)
+	if errors.Is(err, storage.ErrKeyNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (fr *FragmentRepository) NodeExistsInFragment(fragmentId, nodeId graphid.GraphID) (bool, error) {
 	key := encodeKey(fragmentId.Marshall(), nodeId.Marshall())
-	return fr.nodeMembershipStore.HasBytes(key), nil
+	return hasMembership(fr.nodeMembershipStore, key)
 }
 
 func (fr *FragmentRepository) EdgeExistsInFragment(fragmentId, edgeId graphid.GraphID) (bool, error) {
 	key := encodeKey(fragmentId.Marshall(), edgeId.Marshall())
-	return fr.edgeMembershipStore.HasBytes(key), nil
+	return hasMembership(fr.edgeMembershipStore, key)
 }
 
 // Значение записи служит маркером присутствия.

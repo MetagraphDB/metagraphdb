@@ -15,6 +15,27 @@
 
 **Sample data.** In a new database with `machine_id = 1`, run the [route creation block](model.en.md#create-a-route-in-one-transaction) once. Then run the examples in this chapter in order, each as a separate query. Before running a query that has a JSON map, paste the map into [Workspace parameters](query-parameters.en.md) and clear it afterward. For brevity, results show objects by GraphID. The numbers in your database may differ.
 
+## Writing nested objects
+
+Run this standalone example on a fresh database with MDB Query 0.13. See [nesting operators](fragments.en.md#nesting-operators) for the read queries.
+
+```text
+WRITE {
+  CREATE NODE AS shop SET name='Shop';
+  CREATE NODE IN shop AS checkout SET name='Checkout';
+  CREATE NODE IN shop AS bank SET name='Bank';
+  CREATE EDGE FROM checkout TO bank IN shop AS payment SET name='Pay';
+  ADD [payment] >> (bank);
+  CREATE EDGE FROM checkout TO bank IN payment AS step SET name='Step';
+  CREATE NODE IN step AS event SET name='Sign';
+  RETURN payment._id AS paymentId, step._id AS stepId
+}
+```
+
+`IN` takes a bound owner, `NODE(id)` or `EDGE(id)`. The first inclusion creates the owner's fragment in the same transaction. Creating it requires `ALTER STRUCTURE`. Inclusion requires `EXPAND` and `INCLUDE` on the owner and `REFERENCES` on the member.
+
+Within a block, use bound names for one direct pair. `ADD IF NOT EXISTS (bank) << [payment]` skips a duplicate. `REMOVE IF EXISTS [payment] >> (bank)` skips an absent inclusion and leaves the object intact. Strict forms fail on those conditions. `MOVE [step] << [payment] TO (shop)` requires an existing source inclusion and an absent destination inclusion. Removal requires `EXPAND` and `EXCLUDE` on the owner and a visible member. Failures roll back the entire block. A final `MATCH [payment] >>{1,2} (x) UPDATE x SET checked=TRUE` starts at the bound edge and updates each matched node once.
+
 ## WRITE block
 
 ```ebnf

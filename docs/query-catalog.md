@@ -1,4 +1,4 @@
-# Каталог MDB Query 0.12
+# Каталог MDB Query 0.13
 
 [Справочник MDB Query](query.md) · [Типы узлов и рёбер](query-types.md) · [Запись](write.md) · [English](query-catalog.en.md)
 
@@ -363,8 +363,8 @@ DROP TYPE Item
 
 ## Совместимость и обновление
 
-- Сервер сообщает MDB Query 0.12 и gRPC API v2 через [Metadata](grpc.md). Существующие типы 0.11 остаются вычисляемыми. Возможен [переход на явный тип](query-types.md#назначить-тип-существующим-заказам).
-- Для запросов 0.12 подходит схема gRPC из 0.11 с `QueryParameter.list`, `QueryParameter.map_value` и `QueryValue.list`. Имена из `TYPES(n)` передаются через `QueryValue.list`. В начале проекции различайте [DISTINCT(xs) и DISTINCT (xs)](query-lambdas.md).
+- Сервер сообщает MDB Query 0.13 и gRPC API v2 через [Metadata](grpc.md). Существующие типы 0.11 остаются вычисляемыми. Возможен [переход на явный тип](query-types.md#назначить-тип-существующим-заказам).
+- Для запросов 0.13 подходит схема gRPC из 0.11 с `QueryParameter.list`, `QueryParameter.map_value` и `QueryValue.list`. Имена из `TYPES(n)` передаются через `QueryValue.list`. В начале проекции различайте [DISTINCT(xs) и DISTINCT (xs)](query-lambdas.md).
 - Обновите Workspace вместе с сервером. Локальный компилятор проверяет синтаксис, сохранённые имена разрешает сервер. Режим «Только чтение» блокирует также `CREATE` и `DROP`.
 - Каталог и явные назначения хранятся в метаданных Pebble в раскладках `keys` и `blocks`. Формат записей узлов, рёбер и атрибутов сохранён.
 

@@ -9,6 +9,7 @@ import (
 // A selection binds only its mutation target outside MATCH. This keeps the
 // value of an assignment independent of which parallel edge matched first.
 type WriteSelection struct {
+	Seed         *EntityRef
 	Source, Kind graphid.EntityType
 	Pattern      *FixedPattern
 	Filter       *Predicate
@@ -19,6 +20,9 @@ type WriteSelection struct {
 func (s *WriteSelection) describe(logical bool) string {
 	scan := map[graphid.EntityType]string{graphid.ENTITY_TYPE_NODE: "ScanNodes", graphid.ENTITY_TYPE_EDGE: "ScanEdges", graphid.ENTITY_TYPE_FRAGMENT: "ScanFragments"}
 	parts := []string{scan[s.Source]}
+	if s.Seed != nil {
+		parts[0] = "BoundEntity"
+	}
 	if s.Pattern != nil {
 		parts = append(parts, s.Pattern.describe(logical))
 	}
@@ -32,7 +36,8 @@ func (s *WriteSelection) describe(logical bool) string {
 func (p *WritePlan) StepLimit() int { return p.stepLimit }
 func (p *WritePlan) RowLimit() int  { return p.rowLimit }
 
-// A MATCH scope deliberately cannot see aliases of the surrounding WRITE.
+// A nested MATCH can use a prior alias as its anchor. Ordinary selections
+// retain their independent scan scope.
 // The predicate and pattern use the same slot numbering as a read query.
 // A nil mutation selects fragment members instead of changing the targets.
 func (p *compiler) selectWriteTargets(mutation *WriteStep) (*WriteSelection, token, error) {
@@ -40,8 +45,16 @@ func (p *compiler) selectWriteTargets(mutation *WriteStep) (*WriteSelection, tok
 	sel := &WriteSelection{Source: graphid.ENTITY_TYPE_NODE}
 	var filter PatternFilter
 	var err error
-	if inner.current.kind == tokenOpen {
-		inner.binding, filter, err = inner.matchNode()
+	object := inner.writeObjectStart()
+	if object {
+		name, kind, f, parseErr := inner.patternObject()
+		if parseErr != nil {
+			return nil, token{}, parseErr
+		}
+		inner.binding, filter = name.text, f
+		if kind == TYPE_EDGE {
+			sel.Source = graphid.ENTITY_TYPE_EDGE
+		}
 	} else {
 		switch {
 		case inner.word("NODE"):
@@ -62,10 +75,18 @@ func (p *compiler) selectWriteTargets(mutation *WriteStep) (*WriteSelection, tok
 	}
 	inner.bindingType = entityValueType(sel.Source)
 	inner.fixedBindings = map[string]patternBinding{inner.binding: {typ: inner.bindingType, step: -1}}
-	if sel.Source == graphid.ENTITY_TYPE_NODE && (inner.startsStep() || filter.Type != nil || len(filter.Properties) != 0) {
-		sel.Pattern, _, err = inner.fixedPatternFrom(0, 1, filter)
+	if (sel.Source == graphid.ENTITY_TYPE_NODE || object) && (inner.startsStep() || filter.Type != nil || len(filter.Properties) != 0) {
+		sel.Pattern, _, err = inner.fixedPatternFrom(inner.fixedBindings[inner.binding], 1, filter)
 		if err != nil {
 			return nil, token{}, err
+		}
+	}
+	if sel.Pattern != nil && sel.Pattern.hasNesting() {
+		if seed, ok := p.write.bindings[inner.binding]; ok {
+			if seed.Kind != sel.Source {
+				return nil, token{}, problem(p.current, "неверный вид начальной сущности WRITE")
+			}
+			sel.Seed = &seed
 		}
 	}
 	sel.Filter, err = inner.where(0)
@@ -175,6 +196,9 @@ func (p *compiler) ifExists(step *WriteStep, negated bool) error {
 
 func (p *compiler) writeMove(step WriteStep) error {
 	step.Op = WRITE_REMOVE_MEMBERSHIP
+	if p.writeObjectStart() {
+		return p.writePair(step, true)
+	}
 	var err error
 	step.Target, step.Other, err = p.writeMembership("FROM")
 	if err != nil {

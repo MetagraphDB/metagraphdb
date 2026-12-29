@@ -946,3 +946,9 @@ With RBAC enabled, the server MUST verify the user and the USAGE privilege in a 
 
 - **WHEN** reloading the files reveals incompatible definitions or a parse error
 - **THEN** access is blocked until the next valid rule set is published
+
+### Nesting in MDB Query 0.13
+
+`>>` and `<<` traverse direct membership in opposite directions between any two nodes or edges. Each traversal MUST respect visibility and expansion permissions. A range MUST return each reachable identity once per input row at its earliest permitted depth. A repeated name tests identity. Membership never implies that either endpoint of an edge is included.
+
+`CREATE … IN`, `ADD`, `REMOVE` and `MOVE` MUST preserve the direct and reverse membership indexes within one transaction. The first inclusion also assigns the owner's fragment atomically. A write selection MUST see earlier changes in that transaction.

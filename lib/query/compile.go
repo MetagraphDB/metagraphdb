@@ -159,6 +159,14 @@ func (p *compiler) readBranch(plan *Plan) (*Plan, error) {
 
 func (p *compiler) readBranchTail(plan *Plan) (*Plan, error) {
 	var err error
+	if f := plan.match.Fixed; f != nil {
+		if plan.fragmentScope != nil && (f.hasNesting() || p.bindingType != TYPE_NODE) {
+			return nil, problem(p.current, "вложенность недоступна в области фрагмента")
+		}
+		if err = p.nestingDepth(f); err != nil {
+			return nil, err
+		}
+	}
 	if plan.hasMatch || plan.fragmentRows != nil {
 		if plan.afterMatch, err = p.where(0); err != nil {
 			return nil, err

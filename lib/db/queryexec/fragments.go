@@ -12,12 +12,12 @@ import (
 const memberBatchSize = 4096
 
 func (e *execution) fragmentMemberBatches(fragment graphid.GraphID, read func(graphid.EntityType, []uint64) error) error {
-	return e.batchMembers(func(visit func(graphid.GraphID) error) error {
+	return e.batchMembers(memberBatchSize, func(visit func(graphid.GraphID) error) error {
 		return e.db.FragmentRepo.VisitMembers(fragment, visit)
 	}, read)
 }
 
-func (e *execution) batchMembers(stream func(func(graphid.GraphID) error) error, read func(graphid.EntityType, []uint64) error) error {
+func (e *execution) batchMembers(size int, stream func(func(graphid.GraphID) error) error, read func(graphid.EntityType, []uint64) error) error {
 	batch := make([]uint64, 0, 16)
 	var batchType graphid.EntityType
 	flush := func() error {
@@ -25,6 +25,7 @@ func (e *execution) batchMembers(stream func(func(graphid.GraphID) error) error,
 			return nil
 		}
 		err := read(batchType, batch)
+		size = min(memberBatchSize, size*4)
 		batch = batch[:0]
 		return err
 	}
@@ -32,7 +33,7 @@ func (e *execution) batchMembers(stream func(func(graphid.GraphID) error) error,
 		if err := e.charge(); err != nil {
 			return err
 		}
-		if len(batch) != 0 && (batchType != id.EntityType || len(batch) == memberBatchSize) {
+		if len(batch) != 0 && (batchType != id.EntityType || len(batch) == size) {
 			if err := flush(); err != nil {
 				return err
 			}
@@ -60,6 +61,22 @@ func (e *execution) seekMemberID(root, member graphid.GraphID, yield func(graphi
 	if kind != graphid.ENTITY_TYPE_NODE && kind != graphid.ENTITY_TYPE_EDGE {
 		return nil
 	}
+	// A projected graph or a private WRITE batch can have pending block
+	// changes. The cached snapshot check is only valid on an immutable view.
+	if !e.readOnly || e.view != nil {
+		if err := e.charge(); err != nil {
+			return err
+		}
+		check := e.db.FragmentRepo.NodeExistsInFragment
+		if kind == graphid.ENTITY_TYPE_EDGE {
+			check = e.db.FragmentRepo.EdgeExistsInFragment
+		}
+		found, err := check(root, member)
+		if err != nil || !found {
+			return classifyReadError(err)
+		}
+		return e.readMemberIDs(kind, []uint64{member.Marshall()}, yield)
+	}
 	scope, err := e.db.FragmentRepo.SnapshotMembership(root)
 	if err != nil {
 		return classifyReadError(err)
@@ -84,7 +101,7 @@ func (e *execution) intersectFragmentMembers(left, right *query.Expr, row bindin
 	if err != nil || r.Null {
 		return err
 	}
-	return e.batchMembers(func(visit func(graphid.GraphID) error) error {
+	return e.batchMembers(memberBatchSize, func(visit func(graphid.GraphID) error) error {
 		return e.db.FragmentRepo.VisitSharedMembers(l.GraphID, r.GraphID, e.chargeWork, visit)
 	}, func(kind graphid.EntityType, batch []uint64) error {
 		return e.readMemberIDs(kind, batch, yield)

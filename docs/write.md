@@ -15,6 +15,27 @@
 
 **Данные примеров.** В новой базе с `machine_id = 1` выполните [блок создания маршрута](model.md#маршрут-в-одной-транзакции) один раз. Затем запускайте примеры этой главы по порядку, каждый отдельным запросом. Карту JSON перед запросом вставляйте в [параметры Workspace](query-parameters.md), затем очищайте. В ответах объекты показаны сокращённо, по GraphID. В вашей базе номера могут отличаться.
 
+## Запись вложенных объектов
+
+Выполните этот независимый пример на отдельной пустой базе с MDB Query 0.13. Запросы для чтения приведены в разделе [Стрелки вложенности](fragments.md#стрелки-вложенности).
+
+```text
+WRITE {
+  CREATE NODE AS shop SET name='Shop';
+  CREATE NODE IN shop AS checkout SET name='Checkout';
+  CREATE NODE IN shop AS bank SET name='Bank';
+  CREATE EDGE FROM checkout TO bank IN shop AS payment SET name='Pay';
+  ADD [payment] >> (bank);
+  CREATE EDGE FROM checkout TO bank IN payment AS step SET name='Step';
+  CREATE NODE IN step AS event SET name='Sign';
+  RETURN payment._id AS paymentId, step._id AS stepId
+}
+```
+
+После `IN` укажите имя владельца, `NODE(id)` или `EDGE(id)`. Первое включение создаёт его фрагмент в той же транзакции. Для создания требуется `ALTER STRUCTURE`. Для включения нужны `EXPAND` и `INCLUDE` на владельце и `REFERENCES` на участнике.
+
+Внутри блока указывайте одну прямую пару связанных имён. Команда `ADD IF NOT EXISTS (bank) << [payment]` пропускает дубликат. Команда `REMOVE IF EXISTS [payment] >> (bank)` пропускает отсутствующее включение и сохраняет сам объект. Строгие формы в этих случаях возвращают ошибку. Для `MOVE [step] << [payment] TO (shop)` исходное включение должно существовать, а целевое должно отсутствовать. Для исключения нужны `EXPAND` и `EXCLUDE` на владельце и видимость участника. Ошибка откатывает блок целиком. Финальный `MATCH [payment] >>{1,2} (x) UPDATE x SET checked=TRUE` начинает обход со связанного ребра и обновляет каждый найденный узел один раз.
+
 ## Блок WRITE
 
 ```ebnf

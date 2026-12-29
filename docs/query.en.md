@@ -1,4 +1,4 @@
-# MDB Query 0.12 · Language reference
+# MDB Query 0.13 · Language reference
 
 [Documentation](README.en.md) · [Command and function index](query-index.en.md) · [EBNF grammar](metagraph-query.en.ebnf) · [Language contract](query-contract.en.md) · [Русский](query.md)
 
@@ -17,7 +17,7 @@ The [read query grammar](#clause-order-in-read-queries) shows the order of claus
 | 07 · [Conditions](query-predicates.en.md) | `WHERE`, comparisons, logic, missing properties, string search |
 | 08 · [Graph patterns](paths.en.md) | `MATCH`, directions, name reuse, types, property maps, `EXISTS`, `COUNT { … }` |
 | 09 · [Paths](query-paths.en.md) | `WALK`, `ACYCLIC`, `TRAIL`, `CYCLE`, `SHORTEST`, weights, step filters and path functions |
-| 10 · [Membership and nesting](fragments.en.md) | `MEMBER`, `IN FRAGMENT`, `NESTED`, `OCCURRENCE`, `CONTAINING`, depth |
+| 10 · [Membership and nesting](fragments.en.md) | `>>`, `<<`, `MEMBER`, `IN FRAGMENT`, `NESTED`, `OCCURRENCE`, `CONTAINING`, depth |
 | 11 · [Fragment operations](query-fragments.en.md) | Boundaries, `SUBGRAPH`, ancestors, chains, cycles, comparing and combining member sets |
 | 12 · [Set predicates](query-sets.en.md) | `CONTAINS ALL / ANY / NONE / EXACTLY`, `SUBSET OF`, `INTERSECTS` |
 | 13 · [Patterns inside fragments](query-fragment-patterns.en.md) | `CONTAINS PATTERN`, `EXISTS { IN FRAGMENT … }`, transitive search |
@@ -49,7 +49,7 @@ You can copy a complete example query as written. Any JSON preceding it supplies
 
 The read examples use the [route graph](model.en.md#create-a-route-in-one-transaction). To reproduce the exact IDs, [start the server from source and open Workspace](getting-started.en.md) with a fresh database and `machine_id = 1`. Run **one** route creation block from the data model chapter. The demo database contains different data. For examples that modify the graph or catalog, follow the prerequisites at the start of the relevant section.
 
-MetagraphDB 5.6.1 supports MDB Query 0.12. [Metadata](grpc.en.md) reports the language version. [Access control commands](query-access.en.md) are available when RBAC is enabled.
+Nesting operators require MDB Query 0.13 or later. MetagraphDB 5.6.1 supports 0.12. [Metadata](grpc.en.md) reports the language version. [Access control commands](query-access.en.md) are available when RBAC is enabled.
 
 ## Query text
 

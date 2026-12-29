@@ -88,6 +88,7 @@ type value struct {
 type bindings []value
 
 type execution struct {
+	nestingBytes    int
 	mergeLookup     *mergeLookup
 	indexes         *propertyIndexes
 	view            *visibility

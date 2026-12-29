@@ -14,6 +14,29 @@ Each fragment belongs to a single node or edge. Its direct members are the nodes
 | Track different paths to the same fragment | [`OCCURRENCE`, `FRAGMENT_OCCURRENCES`](#descendants-and-occurrences) | One path from the root, including the root itself |
 | Find fragments that contain a member | [`CONTAINING`](#reverse-lookup) | A distinct containing fragment |
 
+## Nesting operators
+
+In MDB Query 0.13, `>>` goes from an owner to a direct member. Use `<<` to return to any owner. Both positions accept a node `(n)` or an edge `[e]`. A member can have several owners. To create this example, run [the nested write](write.en.md#writing-nested-objects) once in a fresh database.
+
+```text
+FROM EDGE AS payment WHERE payment.name = 'Pay'
+MATCH [payment] >> [step] >> (event)
+MATCH (a)-[step]->(b)
+RETURN a.name AS source, b.name AS target, event.name AS detail
+```
+
+The result is `Checkout`, `Bank`, `Sign`. The two endpoints describe the connection. Only `event` belongs to `step`. Use a repeated name to test membership, for example `MATCH [payment] >> (b)`.
+
+```text
+FROM NODE AS x WHERE x.name = 'Sign'
+MATCH (x) <<{1,3} [owner] WITH DEPTH AS d
+RETURN owner.name AS operation, d AS depth ORDER BY depth
+```
+
+This returns `Step` at depth 1 and `Pay` at depth 2. A range traverses both kinds of object. Brackets and filters apply to the result. Each starting row returns each ID once at its smallest depth **within the range**. `{2}` requires exactly two steps, even if a shorter route exists. Depth zero denotes the starting object. Cycles can lead back to it. Each branch counts ordinary hops and upper bounds towards `query.match_max_depth`.
+
+Use `WITH DEPTH` after the last nesting step of a single branch. It measures that step alone. An unmatched `OPTIONAL MATCH` yields nulls. `EXISTS`, `COUNT { MATCH … }` and write selections accept ranges without a depth binding. Scoped `IN FRAGMENT` patterns only support ordinary graph steps. Every hop requires visibility and `EXPAND` on its owner.
+
 ## Sample data
 
 In an empty database with `machine_id: 1`, run **only the first WRITE block** from the [Moscow → Kazan route](model.en.md#create-a-route-in-one-transaction), then run the query below. All four chapters on fragments use this dataset. Run the setup just once. In an existing database, substitute the actual GraphIDs.

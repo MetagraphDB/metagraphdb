@@ -1,4 +1,4 @@
-# MDB Query 0.12 catalog
+# MDB Query 0.13 catalog
 
 [MDB Query reference](query.en.md) · [Node and edge types](query-types.en.md) · [Writes](write.en.md) · [Русский](query-catalog.md)
 
@@ -363,8 +363,8 @@ DROP TYPE Item
 
 ## Compatibility and upgrades
 
-- The server reports MDB Query 0.12 and gRPC API v2 through [Metadata](grpc.en.md). Existing 0.11 types remain computed types. You can [migrate to an explicit type](query-types.en.md#assigning-a-type-to-existing-orders).
-- Queries in 0.12 can use the 0.11 gRPC schema with `QueryParameter.list`, `QueryParameter.map_value` and `QueryValue.list`. Names from `TYPES(n)` are transmitted through `QueryValue.list`. At the start of a projection, distinguish between [DISTINCT(xs) and DISTINCT (xs)](query-lambdas.en.md).
+- The server reports MDB Query 0.13 and gRPC API v2 through [Metadata](grpc.en.md). Existing 0.11 types remain computed types. You can [migrate to an explicit type](query-types.en.md#assigning-a-type-to-existing-orders).
+- Queries in 0.13 can use the 0.11 gRPC schema with `QueryParameter.list`, `QueryParameter.map_value` and `QueryValue.list`. Names from `TYPES(n)` are transmitted through `QueryValue.list`. At the start of a projection, distinguish between [DISTINCT(xs) and DISTINCT (xs)](query-lambdas.en.md).
 - Upgrade Workspace along with the server. The local compiler checks syntax. The server resolves stored names. Read-only mode also blocks `CREATE` and `DROP`.
 - The catalog and explicit assignments are stored in Pebble metadata in both the `keys` and `blocks` layouts. The record format for nodes, edges and attributes remains unchanged.
 
