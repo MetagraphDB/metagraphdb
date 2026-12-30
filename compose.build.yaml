@@ -1,0 +1,10 @@
+# Optional override for development. Keep local builds separate from release tags.
+services:
+  metagraphdb:
+    image: metagraphdb-local:dev
+    build: .
+  workspace:
+    image: metagraph-workspace-local:dev
+    build:
+      context: .
+      dockerfile: cmd/workspace/Dockerfile

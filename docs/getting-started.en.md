@@ -2,17 +2,24 @@
 
 [Documentation](README.en.md) · [Русский](getting-started.md)
 
-Run the server with a persistent volume and Workspace on one host. Docker builds both images. You need Git, Docker Engine with Compose v2 supporting `--wait`, a POSIX shell and OpenSSL 1.1.1 or later. The first build needs access to the image registry and Go modules.
+Deploy MetagraphDB and Workspace on one Linux x86-64 host with Docker Engine, Compose v2 supporting `--wait`, curl, sh and OpenSSL 1.1.1 or later. Allow outgoing HTTPS to GitHub and Docker Hub.
 
 ## Docker
 
-Use a directory accessible only to the deployment administrator. Pin a reviewed repository revision for repeatable deployments.
+Run the following once from a private parent directory. Download the Compose file and credential generator from the same pinned revision. Review both before running the second block. The images `daniknik/metagraph_db:6.0.0` and `daniknik/metagraph_workspace:6.0.0` are public. No registry token is required.
 
 ```sh
-git clone https://github.com/MetagraphDB/metagraphdb.git
-cd metagraphdb
-sh deploy/init.sh
-docker compose up -d --build --wait
+mkdir -m 700 metagraphdb && cd metagraphdb &&
+mkdir deploy &&
+base=https://raw.githubusercontent.com/MetagraphDB/metagraphdb/0786a8281d94b58f6abd8144b13ef1ea8acdb3c6 &&
+curl -fsSL "$base/compose.yaml" -o compose.yaml &&
+curl -fsSL "$base/deploy/init.sh" -o deploy/init.sh
+```
+
+```sh
+docker compose pull &&
+sh deploy/init.sh &&
+docker compose up -d --wait &&
 docker compose ps
 ```
 
@@ -46,7 +53,7 @@ The named `data` volume stores Pebble at `/var/lib/metagraphdb`. Your Compose pr
 
 - Stop the services with `docker compose stop`. Run `docker compose up -d --wait` to reuse the data.
 - For an existing volume, first verify on a copy that UID 65532 can read and write the data. Before upgrading, make a [cold backup](operations.en.md#backup-and-recovery) of the volume. Protect the configuration and key backups. Verify recovery in isolation. For 5.x, follow the [upgrade plan](upgrade-6.en.md).
-- **Running `docker compose down -v` deletes the data volume.** After verifying backups, deploy the new version with `docker compose up -d --build --wait`.
+- **Running `docker compose down -v` deletes the data volume.** After verifying backups, pin a published version for both services in `.env`, for example `MDB_VERSION=6.0.0`. Review the release’s Compose changes, then run `docker compose pull && docker compose up -d --wait`. Keep the same project name, volume and credentials.
 
 ## Fresh database
 

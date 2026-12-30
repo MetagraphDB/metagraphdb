@@ -10,13 +10,17 @@ MetagraphDB stores graphs inside nodes and directed edges. For example, a paymen
 
 ## Docker Compose
 
-Deploy the server and Workspace on one host with Git, Docker Compose v2 and OpenSSL 1.1.1 or later. Docker builds both images from this repository. The database starts with an empty graph and stores data in a named volume.
+Docker Compose pulls `daniknik/metagraph_db:6.0.0` and `daniknik/metagraph_workspace:6.0.0` from Docker Hub. On a Linux x86-64 host, install Docker Engine with Compose v2, curl, sh and OpenSSL 1.1.1 or later. Run these commands once in a new directory. The two configuration files are pinned to one revision. The database starts empty and stores data in a named volume.
 
 ```sh
-git clone https://github.com/MetagraphDB/metagraphdb.git
-cd metagraphdb
-sh deploy/init.sh
-docker compose up -d --build --wait
+mkdir -m 700 metagraphdb && cd metagraphdb &&
+mkdir deploy &&
+base=https://raw.githubusercontent.com/MetagraphDB/metagraphdb/0786a8281d94b58f6abd8144b13ef1ea8acdb3c6 &&
+curl -fsSL "$base/compose.yaml" -o compose.yaml &&
+curl -fsSL "$base/deploy/init.sh" -o deploy/init.sh &&
+docker compose pull &&
+sh deploy/init.sh &&
+docker compose up -d --wait &&
 docker compose ps
 ```
 
