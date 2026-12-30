@@ -49,17 +49,52 @@ func (m *MetaDBService) query(ctx context.Context, req *pb.QueryRequest) (_ *pb.
 	if format != pb.QueryGraphIdFormat_QUERY_GRAPH_ID_FORMAT_UNSPECIFIED && format != pb.QueryGraphIdFormat_QUERY_GRAPH_ID_FORMAT_TEXT {
 		return nil, status.Errorf(codes.InvalidArgument, "неизвестный формат GraphID: %d", format)
 	}
-	stage = "parameters"
-	inputs, err := queryinput.Decode(req, wireBytes, limits)
-	if err != nil {
-		return nil, err
+	// Never reuse a plan that could contain another request's bindings.
+	var inputs query.Inputs
+	var plan *query.Plan
+	cacheable := textBytes <= 1024 && len(req.GetParameters()) == 0 && len(req.GetTypedParameters()) == 0 && security.Current(ctx) == nil
+	if cacheable {
+		plan = m.points.lookup(req.GetText(), limits)
+	}
+	simplePoint := plan != nil
+	if plan == nil {
+		stage = "parameters"
+		inputs, err = queryinput.Decode(req, wireBytes, limits)
+		if err != nil {
+			return nil, err
+		}
 	}
 	stage = "compile"
-	cmd, err := query.ParseCatalog(req.GetText(), limits)
-	var plan *query.Plan
-	if err == nil && cmd == nil {
+	repl := m.Mdb.Replication()
+	tokens := metadata.ValueFromIncomingContext(ctx, "metagraph-min-position")
+	wait := func(write, explain bool) error {
+		if repl != nil && write && repl.Role() == config.Slave {
+			return storage.ErrReadOnlyReplica
+		}
+		if len(tokens) == 0 {
+			return nil
+		}
+		if len(tokens) != 1 || repl == nil || write || explain {
+			return status.Error(codes.InvalidArgument, "metagraph-min-position requires a replicated read")
+		}
+		return repl.Wait(ctx, tokens[0])
+	}
+	waited := false
+	var cmd *query.CatalogCommand
+	if plan == nil {
+		cmd, err = query.ParseCatalog(req.GetText(), limits)
+	}
+	if plan == nil && err == nil && cmd == nil {
 		plan, err = query.CompileRequest(req.GetText(), inputs)
-		if pending, _ := query.PendingCatalog(req.GetText(), err); pending && m.Mdb != nil && m.Mdb.Metastore != nil {
+		if cacheable && err == nil {
+			simplePoint = m.points.remember(req.GetText(), limits, plan)
+		}
+		if pending, mutation := query.PendingCatalog(req.GetText(), err); pending && m.Mdb != nil && m.Mdb.Metastore != nil {
+			// A stored name may first exist at the requested LSN.
+			if err := wait(mutation, query.IsExplainRequest(req.GetText())); err != nil {
+				return nil, err
+			}
+			waited = true
 			if err = queryexec.ResolveCatalog(ctx, m.Mdb, &inputs); err == nil {
 				plan, err = query.CompileRequest(req.GetText(), inputs)
 			}
@@ -76,20 +111,22 @@ func (m *MetaDBService) query(ctx context.Context, req *pb.QueryRequest) (_ *pb.
 	}
 
 	write := cmd != nil && cmd.Writes() || plan != nil && plan.Write() != nil && !plan.IsExplain()
-	repl := m.Mdb.Replication()
-	if repl != nil && write && repl.Role() == config.Slave {
-		return nil, storage.ErrReadOnlyReplica
-	}
-	if tokens := metadata.ValueFromIncomingContext(ctx, "metagraph-min-position"); len(tokens) > 0 {
-		if len(tokens) != 1 || repl == nil || write || plan != nil && plan.IsExplain() {
-			return nil, status.Error(codes.InvalidArgument, "metagraph-min-position requires a replicated read")
-		}
-		if err := repl.Wait(ctx, tokens[0]); err != nil {
+	if !waited || write || plan != nil && plan.IsExplain() {
+		if err := wait(write, plan != nil && plan.IsExplain()); err != nil {
 			return nil, err
 		}
 	}
 	if s := security.Current(ctx); s != nil && plan != nil && (plan.IsProfile() || plan.IsExplain()) && !s.Can("system", "", "monitor") {
 		return nil, security.Denied
+	}
+	if write {
+		m.points.writers.Add(1)
+		defer m.points.writers.Add(-1)
+	} else if simplePoint && m.points.writers.Load() > 0 {
+		if err := m.points.acquire(ctx); err != nil {
+			return nil, err
+		}
+		defer m.points.release()
 	}
 	response := &pb.QueryResponse{}
 	limit := m.queryResultLimit()
@@ -154,14 +191,50 @@ func (m *MetaDBService) query(ctx context.Context, req *pb.QueryRequest) (_ *pb.
 				"metagraph-write-execute-ns", strconv.FormatInt(timing.Execute.Nanoseconds(), 10),
 				"metagraph-write-commit-ns", strconv.FormatInt(timing.Commit.Nanoseconds(), 10),
 				"metagraph-write-commit-wait-ns", strconv.FormatInt(timing.CommitWait.Nanoseconds(), 10),
+				"metagraph-write-attempts", strconv.Itoa(timing.Attempts),
+				"metagraph-write-storage-ns", strconv.FormatInt(timing.StorageTotal.Nanoseconds(), 10),
+				"metagraph-write-finalize-ns", strconv.FormatInt(timing.Finalize.Nanoseconds(), 10),
+				"metagraph-write-publication-ns", strconv.FormatInt(timing.Publication.Nanoseconds(), 10),
+				"metagraph-write-admission-wait-ns", strconv.FormatInt(timing.AdmissionWait.Nanoseconds(), 10),
+				"metagraph-write-release-ns", strconv.FormatInt(timing.Release.Nanoseconds(), 10),
+				"metagraph-write-release-wait-ns", strconv.FormatInt(timing.ReleaseWait.Nanoseconds(), 10),
 			))
 		}
 	default:
 		stage = "execute_read"
-		var result queryexec.Result
-		result, err = queryexec.ExecutePlan(ctx, m.Mdb, plan)
-		if err == nil {
-			err = encode(result)
+		for attempt := 0; ; attempt++ {
+			if !plan.IsProfile() && len(plan.Sets()) == 0 {
+				builder := newRowBuilder(plan, format, limit)
+				err = queryexec.ExecuteReadRows(ctx, m.Mdb, plan, builder.add)
+				var exceeded *queryexec.BudgetError
+				if errors.As(err, &exceeded) && exceeded.Reason == "response_wire_bytes" {
+					budget = exceeded
+					stage = "encode_response"
+					err = status.Error(codes.ResourceExhausted, "encoded response exceeds the query byte limit")
+				}
+				if err == nil {
+					response.Result = &pb.QueryResponse_Rows{Rows: builder.rows}
+					stage = "encode_response"
+					err = checkSize()
+				}
+			} else {
+				var result queryexec.Result
+				result, err = queryexec.ExecutePlan(ctx, m.Mdb, plan)
+				if err == nil {
+					err = encode(result)
+				}
+			}
+			// A concurrent DDL can commit between resolution and opening the read
+			// snapshot. Retry only a version mismatch before execution starts.
+			if attempt != 0 || len(tokens) == 0 || !errors.Is(err, queryexec.ErrCatalogChanged) {
+				break
+			}
+			if err = queryexec.ResolveCatalog(ctx, m.Mdb, &inputs); err != nil {
+				break
+			}
+			if plan, err = query.CompileRequest(req.GetText(), inputs); err != nil {
+				break
+			}
 		}
 	}
 	if err != nil {
@@ -230,9 +303,20 @@ func encodeCell(cell queryexec.Cell, format pb.QueryGraphIdFormat) *pb.QueryValu
 	case cell.Type == query.TYPE_PROPERTIES && cell.Properties != nil:
 		value.Value = &pb.QueryValue_Properties{Properties: encodeProperties(cell.Properties)}
 	case cell.Type == query.TYPE_PATH && cell.Path != nil:
+		if len(cell.Path.Nodes) != len(cell.Path.Edges)+1 || len(cell.Path.Reversed) != len(cell.Path.Edges) {
+			return nil
+		}
+		directions := make([]pb.QueryPath_Direction, len(cell.Path.Reversed))
+		for i, reversed := range cell.Path.Reversed {
+			directions[i] = pb.QueryPath_FORWARD
+			if reversed {
+				directions[i] = pb.QueryPath_REVERSE
+			}
+		}
 		value.Value = &pb.QueryValue_Path{Path: &pb.QueryPath{
-			NodeIds: encodePathIDs(cell.Path.Nodes),
-			EdgeIds: encodePathIDs(cell.Path.Edges),
+			Directions: directions,
+			NodeIds:    encodePathIDs(cell.Path.Nodes),
+			EdgeIds:    encodePathIDs(cell.Path.Edges),
 		}}
 	default:
 		value = encodeScalar(cell, format)

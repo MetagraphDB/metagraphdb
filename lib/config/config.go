@@ -36,6 +36,14 @@ type SystemConfig struct {
 	EnableLocks         bool   `mapstructure:"enable_locks"`
 }
 
+// ValidateMachineID runs before any directory changes or conversion to uint8.
+func (s SystemConfig) ValidateMachineID() error {
+	if s.MachineID < 1 || s.MachineID > 254 {
+		return fmt.Errorf("invalid machine_id: %d (expected 1 through 254)", s.MachineID)
+	}
+	return nil
+}
+
 // QueryResultBytes returns the configured maximum size of a unary Query response.
 func (s SystemConfig) QueryResultBytes() int {
 	if s.QueryResultMaxBytes == 0 {
@@ -101,6 +109,9 @@ func LoadConfig(configFilePath string) (*Config, error) {
 	var config Config
 	if err := viper.Unmarshal(&config); err != nil {
 		return nil, fmt.Errorf("error unmarshalling config file into struct: %w", err)
+	}
+	if err := config.System.ValidateMachineID(); err != nil {
+		return nil, err
 	}
 	if err := config.configureSecurity(); err != nil {
 		return nil, err

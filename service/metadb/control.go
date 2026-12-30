@@ -778,7 +778,12 @@ func (p *control) explain(tx *db.MetagraphDb, r *pb.QueryRequest) error {
 	if err != nil {
 		return badControl
 	}
-	allowed := (u.Enabled == nil || *u.Enabled) && s.Can("domain", s.Domain, "usage") && s.Allows(t, "read", "") && s.Allows(t, a, field)
+	allowed := (u.Enabled == nil || *u.Enabled) && s.Can("domain", s.Domain, "usage")
+	if a == "update_field" {
+		allowed = allowed && s.CanUpdateField(t, field)
+	} else {
+		allowed = allowed && s.Allows(t, "read", "") && s.Allows(t, a, field)
+	}
 	if allowed && kind == "edge" {
 		edge, err := tx.EdgeRepo.GetByID(id)
 		if err != nil {

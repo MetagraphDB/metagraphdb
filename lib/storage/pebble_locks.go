@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"sync"
+	"time"
 )
 
 // A write view holds every lock until its batch has synced or been discarded.
@@ -77,11 +78,33 @@ func (t *lockTable) begin(ctx context.Context) *writeTx {
 	return &writeTx{ctx: ctx, table: t, held: make(map[lockKey]lockMode), done: make(chan struct{})}
 }
 
-func (tx *writeTx) release() {
+func (tx *writeTx) release() { tx.releaseMeasured(nil) }
+
+// At release the batch has a final outcome, acquire has returned and
+// tx.waiting is nil. Only this goroutine can still access tx.held. Releasing
+// in slices lets unrelated acquisitions make progress without changing FIFO
+// order for any key. Waiters on unreleased keys still see the original owner.
+func (tx *writeTx) releaseMeasured(timing *WriteTiming) {
+	const releaseChunk = 256
 	t := tx.table
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	lock := func() {
+		if timing == nil {
+			t.mu.Lock()
+			return
+		}
+		start := time.Now()
+		t.mu.Lock()
+		timing.ReleaseWait += time.Since(start)
+	}
+	lock()
+	left := releaseChunk
 	for k := range tx.held {
+		if left == 0 {
+			t.mu.Unlock()
+			lock()
+			left = releaseChunk
+		}
+		left--
 		holders := t.holders[k]
 		delete(holders, tx)
 		if len(holders) == 0 {
@@ -92,6 +115,7 @@ func (tx *writeTx) release() {
 		}
 	}
 	close(tx.done)
+	t.mu.Unlock()
 }
 
 type lockWaiter struct {

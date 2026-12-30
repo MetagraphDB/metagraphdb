@@ -48,6 +48,7 @@ func (e *AttributeRecordSizeError) Unwrap() error { return ErrAttributeRecordLim
 
 // PebbleDB owns a single WAL for the primary records, indexes, and counters.
 type PebbleDB struct {
+	indexedLayout        string
 	handle               *pebble.DB
 	replication          *Replication
 	locks                lockTable
@@ -59,16 +60,18 @@ type PebbleDB struct {
 	entityKeyMachineID   uint8
 	attributeRecordLimit int
 
-	publication    sync.Mutex
-	pendingSync    chan struct{}
-	committing     int
-	readersWaiting int
-	commitQueue    list.List // chan struct{} for each writer waiting to publish
-	syncError      error
+	publication sync.RWMutex
+	published   *publishedSnapshot
+	pendingSync *publicationGroup
+	committing  int
+	commitQueue list.List // *queuedCommit, FIFO
+	syncError   error
 }
 
 // PebbleView belongs to one RPC and must not outlive it.
 type PebbleView struct {
+	unindexedMutation    bool
+	installsIndex        bool
 	tx                   *writeTx
 	reader               pebble.Reader
 	owner                *PebbleDB
@@ -127,25 +130,40 @@ func OpenPebbleWithOptions(path, layout string, clear bool, opts PebbleOptions) 
 	if err != nil {
 		return nil, errors.Join(err, handle.Close())
 	}
+	// A database with active derived indexes must reject writers that
+	// predate index maintenance, including after promotion.
+	indexed := false
+	if raw, closer, e := handle.Get(layoutKey); e == nil {
+		indexed = string(raw) == diskMarker+indexLayoutSuffix
+		if e = closer.Close(); e != nil {
+			return nil, errors.Join(e, handle.Close())
+		}
+	} else if !errors.Is(e, pebble.ErrNotFound) {
+		return nil, errors.Join(e, handle.Close())
+	}
+	if indexed {
+		diskMarker += indexLayoutSuffix
+	}
 	if err := initializePebble(handle, diskMarker, clear); err != nil {
 		handle.Close()
 		return nil, err
 	}
 	db := newPebbleDB(handle, layout == "blocks")
+	db.indexedLayout = marker + indexLayoutSuffix
 	db.entityKeyMachineID = opts.EntityKeyMachineID
 	if opts.AttributeRecordMaxBytes > 0 {
 		db.attributeRecordLimit = opts.AttributeRecordMaxBytes
 	}
 	if opts.Replication.Role != "" {
-		if err := db.openReplication(opts, marker); err != nil {
-			return nil, errors.Join(err, handle.Close())
+		if err := db.openReplication(opts, marker, indexed); err != nil {
+			return nil, errors.Join(err, db.Close())
 		}
 	}
 	return db, nil
 }
 
 func newPebbleDB(handle *pebble.DB, blocks bool) *PebbleDB {
-	return &PebbleDB{handle: handle, attributeRecordLimit: MAX_ATTRIBUTE_RECORD_BYTES, blocks: blocks, locks: lockTable{holders: make(map[lockKey]map[*writeTx]lockMode)}}
+	return &PebbleDB{handle: handle, published: pinSnapshot(handle), attributeRecordLimit: MAX_ATTRIBUTE_RECORD_BYTES, blocks: blocks, locks: lockTable{holders: make(map[lockKey]map[*writeTx]lockMode)}}
 }
 
 func initializePebble(db *pebble.DB, layout string, clear bool) error {
@@ -202,7 +220,7 @@ func (db *PebbleDB) Close() error {
 			close(r.writes)
 			<-r.stopped
 		}
-		db.closeErr = db.handle.Close()
+		db.closeErr = errors.Join(db.published.release(), db.handle.Close())
 	})
 	return db.closeErr
 }
@@ -219,14 +237,20 @@ func (db *PebbleDB) WithView(ctx context.Context, write bool, run func(*PebbleVi
 			return err
 		}
 		defer db.active.Done()
-		defer snapshot.Close()
-		view := &PebbleView{reader: snapshot, blocks: db.blocks, entityKeyMachineID: db.entityKeyMachineID, attributeRecordLimit: db.attributeRecordLimit}
+		defer snapshot.release()
+		view := &PebbleView{reader: snapshot.snap, blocks: db.blocks, entityKeyMachineID: db.entityKeyMachineID, attributeRecordLimit: db.attributeRecordLimit}
 		if err := run(view); err != nil {
 			return err
 		}
 		return view.err
 	}
 
+	timing, _ := ctx.Value(writeTimingKey{}).(*WriteTiming)
+	if timing != nil {
+		start := time.Now()
+		timing.Attempts++
+		defer func() { timing.StorageTotal += time.Since(start) }()
+	}
 	db.publication.Lock()
 	if db.closed.Load() {
 		db.publication.Unlock()
@@ -244,18 +268,32 @@ func (db *PebbleDB) WithView(ctx context.Context, write bool, run func(*PebbleVi
 		return err
 	}
 	tx := db.locks.begin(ctx)
-	defer tx.release()
+	if timing == nil {
+		defer tx.release()
+	} else {
+		defer func() {
+			start := time.Now()
+			tx.releaseMeasured(timing)
+			timing.Release += time.Since(start)
+		}()
+	}
 	batch := db.handle.NewIndexedBatch()
 	defer batch.Close()
 	view := &PebbleView{tx: tx, reader: batch, batch: batch, blocks: db.blocks, entityKeyMachineID: db.entityKeyMachineID, attributeRecordLimit: db.attributeRecordLimit}
-	timing, _ := ctx.Value(writeTimingKey{}).(*WriteTiming)
 	var started time.Time
 	if timing != nil {
 		started = time.Now()
 	}
 	err := run(view)
 	if timing != nil {
-		timing.Execute += time.Since(started)
+		now := time.Now()
+		timing.Execute += now.Sub(started)
+		started = now
+		defer func() {
+			if !started.IsZero() {
+				timing.Finalize += time.Since(started)
+			}
+		}()
 	}
 	if tx.abort != nil {
 		return tx.abort
@@ -280,132 +318,35 @@ func (db *PebbleDB) WithView(ctx context.Context, write bool, run func(*PebbleVi
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := view.invalidatePropertyIndexes(); err != nil {
+		return err
+	}
 	if err := view.flushMemberBlocks(0, nil); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if timing != nil {
+		now := time.Now()
+		timing.Finalize += now.Sub(started)
+		started = time.Time{}
+		defer func() { timing.Publication += time.Since(now) }()
+	}
 	if r := db.replication; r != nil {
-		started = time.Now()
-		err = r.submit(ctx, batch)
+		submitted := time.Now()
+		err = r.submit(ctx, batch, view.installsIndex)
 		if timing != nil {
-			timing.Commit = time.Since(started)
+			timing.Commit = time.Since(submitted)
 		}
 		return err
 	}
-	err = db.commitSynced(ctx, batch, nil)
-	if timing != nil {
-		stats := batch.CommitStats()
-		timing.Commit, timing.CommitWait = stats.TotalDuration, stats.CommitWaitDuration
-	}
-	return err
-}
-
-// Pebble makes writes visible before WAL sync. Readers already waiting at
-// the barrier get to take their snapshots before we admit another group.
-func (db *PebbleDB) syncedSnapshot(ctx context.Context) (*pebble.Snapshot, error) {
-	db.publication.Lock()
-	defer db.publication.Unlock()
-	if db.closed.Load() {
-		return nil, pebble.ErrClosed
-	}
-	if pending := db.pendingSync; pending != nil {
-		db.readersWaiting++
-		db.publication.Unlock()
-		select {
-		case <-pending:
-		case <-ctx.Done():
-		}
-		db.publication.Lock()
-		db.readersWaiting--
-		defer db.startCommitGroup()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if db.closed.Load() {
-		return nil, pebble.ErrClosed
-	}
-	if db.syncError != nil {
-		return nil, db.syncError
-	}
-	if r := db.replication; r != nil && !r.state.Load().Ready {
-		return nil, ErrReplicaLoading
-	}
-	db.active.Add(1)
-	return db.handle.NewSnapshot(), nil
-}
-
-// Caller holds publication. Let Pebble group the WAL syncs of independent
-// batches already waiting, with no timer on the uncontended path.
-const maxCommitGroup = 32
-
-func (db *PebbleDB) startCommitGroup() {
-	if db.pendingSync != nil || db.readersWaiting != 0 || db.commitQueue.Len() == 0 {
-		return
-	}
-	db.pendingSync = make(chan struct{})
-	db.committing = min(db.commitQueue.Len(), maxCommitGroup)
-	for range db.committing {
-		ready := db.commitQueue.Remove(db.commitQueue.Front()).(chan struct{})
-		close(ready)
-	}
-}
-
-func (db *PebbleDB) commitSynced(ctx context.Context, batch *pebble.Batch, state *replicaState) error {
-	db.publication.Lock()
-	if db.pendingSync == nil && db.readersWaiting == 0 {
-		db.pendingSync = make(chan struct{})
-		db.committing = 1
-	} else {
-		ready := make(chan struct{})
-		entry := db.commitQueue.PushBack(ready)
-		db.publication.Unlock()
-		select {
-		case <-ready:
-		case <-ctx.Done():
-		}
-		db.publication.Lock()
-		// A concurrent handoff may have counted us in the next group.
-		// In that case we must retire our slot even on cancellation.
-		select {
-		case <-ready:
-		default:
-			db.commitQueue.Remove(entry)
-			db.publication.Unlock()
-			return ctx.Err()
+	if view.installsIndex {
+		if err := batch.Set(layoutKey, []byte(db.indexedLayout), nil); err != nil {
+			return err
 		}
 	}
-	err := db.syncError
-	db.publication.Unlock()
-
-	if err == nil {
-		err = ctx.Err()
-	}
-	if err == nil {
-		// Once submitted, wait for the actual outcome even if ctx expires.
-		err = batch.Commit(pebble.Sync)
-		db.publication.Lock()
-		if err != nil && db.syncError == nil {
-			db.syncError = err
-		}
-	} else {
-		db.publication.Lock()
-	}
-	// Keep the durable cursor and graph visible at the same barrier.
-	// A snapshot must never advertise a position ahead of the master's cursor.
-	if err == nil && state != nil {
-		db.replication.publish(*state)
-	}
-	db.committing--
-	if db.committing == 0 {
-		close(db.pendingSync)
-		db.pendingSync = nil
-		db.startCommitGroup()
-	}
-	db.publication.Unlock()
-	return err
+	return db.commitSynced(ctx, batch, nil)
 }
 
 func (s *PebbleStore) physicalKey(key []byte) []byte {
@@ -446,6 +387,9 @@ func (s *PebbleStore) pebblePut(key, value []byte) error {
 	if err := s.lock(key, exclusive); err != nil {
 		return err
 	}
+	if s.view.tx != nil && (s.space == PebbleAttributes || s.space == PebbleNodes || s.space == PebbleEdges) {
+		s.view.unindexedMutation = true
+	}
 	return s.view.fail(s.view.batch.Set(s.physicalKey(key), value, nil))
 }
 
@@ -458,6 +402,9 @@ func (s *PebbleStore) pebbleDelete(key []byte) error {
 	}
 	if err := s.lock(key, exclusive); err != nil {
 		return err
+	}
+	if s.view.tx != nil && (s.space == PebbleAttributes || s.space == PebbleNodes || s.space == PebbleEdges) {
+		s.view.unindexedMutation = true
 	}
 	return s.view.fail(s.view.batch.Delete(s.physicalKey(key), nil))
 }
@@ -500,13 +447,13 @@ func nextPrefix(prefix []byte) []byte {
 type viewIterator struct {
 	*pebble.Iterator
 	db       *PebbleDB
-	snapshot *pebble.Snapshot
+	snapshot *publishedSnapshot
 }
 
 func (it *viewIterator) Close() error {
 	err := it.Iterator.Close()
 	if it.db != nil {
-		err = errors.Join(err, it.snapshot.Close())
+		err = errors.Join(err, it.snapshot.release())
 		it.db.active.Done()
 	}
 	return err
@@ -536,12 +483,12 @@ func (s *PebbleStore) pebbleIter(prefix []byte) (*viewIterator, error) {
 			return nil, err
 		}
 		it.snapshot = snapshot
-		reader = snapshot
+		reader = snapshot.snap
 	}
 	iter, err := reader.NewIter(opts)
 	if err != nil {
 		if it.db != nil {
-			it.snapshot.Close()
+			it.snapshot.release()
 			it.db.active.Done()
 		}
 		return nil, s.view.fail(err)
@@ -608,12 +555,16 @@ func (it *StoreIterator) SeekPrefix(prefix []byte) (*StoreEntry, error) {
 }
 
 func (it *StoreIterator) pebbleEntry(valid bool) (*StoreEntry, error) {
+	return it.entryInto(new(StoreEntry), valid)
+}
+
+func (it *StoreIterator) entryInto(entry *StoreEntry, valid bool) (*StoreEntry, error) {
 	if valid {
 		value, err := it.pebble.ValueAndErr()
 		if err != nil {
 			return nil, err
 		}
-		entry := &StoreEntry{key: it.pebble.Key()[1:], value: value}
+		*entry = StoreEntry{key: it.pebble.Key()[1:], value: value}
 		if it.entityKeys.enabled() {
 			id, ok := it.entityKeys.decode(entry.key)
 			if !ok {

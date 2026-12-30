@@ -4,7 +4,7 @@ import "strings"
 
 func (p *Plan) ScopedCounts() bool        { return p.scopedCounts }
 func (p *Plan) Aggregate() bool           { return p.aggregate }
-func (p *Plan) DistinctRows() bool        { return p.distinct && !p.match.Distinct }
+func (p *Plan) DistinctRows() bool        { return p.distinct && !p.match.Distinct && !p.uniqueIDProjection() }
 func (p *Plan) GroupBy() []*Expr          { return append([]*Expr(nil), p.groupBy...) }
 func (p *Plan) Having() *Predicate        { return p.having }
 func (p *Plan) ExtraAggregates() []Column { return append([]Column(nil), p.extraAggregates...) }
@@ -251,4 +251,13 @@ func (p *compiler) havingValue(depth int) (*Expr, error) {
 	}
 	plan.extraAggregates = append(plan.extraAggregates, Column{Expr: agg})
 	return &Expr{kind: OP_BINDING, typ: agg.typ, bindingIndex: slot}, nil
+}
+
+// One physical primary record produces one ID. No expansion or nullable
+// bindings may intervene. Keep logical DISTINCT for validation and EXPLAIN.
+func (p *Plan) uniqueIDProjection() bool {
+	if p.hasMatch || p.fragmentRows != nil || p.HasStages() || p.WithInput() != nil || p.aggregate || len(p.columns) != 1 || !isBindingID(p.columns[0].Expr, 0) || p.source == nil {
+		return false
+	}
+	return p.source.kind == OP_SCAN_NODES || p.source.kind == OP_SCAN_EDGES
 }

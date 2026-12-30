@@ -202,9 +202,11 @@ func TestEdgeProjection(t *testing.T) {
 	b.domain = "crm"
 	b.name = "reader"
 	b.count(0, "FROM EDGE AS e RETURN e")
+	b.count(0, "FROM EDGE('edge-1:1') AS e RETURN e._id")
 	b.count(0, "FROM FRAGMENT AS f RETURN f")
 	a.run("EXPOSE NODE 'node-2:1' TO DOMAIN crm USING POLICY people")
 	b.count(1, "FROM EDGE AS e RETURN e")
+	b.count(1, "FROM EDGE('edge-1:1') AS e RETURN e._id")
 	const path = "FROM NODE AS a MATCH (a)-[e]->(b) RETURN e._id"
 	b.count(0, path)
 	a.run("GRANT TRAVERSE ON EXPOSED EDGE IN DOMAIN crm TO readers")
@@ -217,10 +219,16 @@ func TestEdgeProjection(t *testing.T) {
 	a.run("ALTER POLICY rel ON EDGE ALLOW READ")
 	b.count(0, path)
 	b.count(1, "FROM EDGE AS e RETURN e")
+	b.count(1, "FROM EDGE('edge-1:1') AS e RETURN e._id")
 	a.run("REVOKE READ (phone) ON EXPOSED NODE IN DOMAIN crm FROM readers")
 	if got := b.run("FROM NODE AS n WHERE n.name='Vasya' RETURN n.phone"); len(got) != 1 || !got[0].Values[0].GetNull() {
 		t.Fatal(got)
 	}
+	if got := b.run("FROM NODE('node-1:1') AS n RETURN n.name,n.phone"); len(got) != 1 || got[0].Values[0].GetStringValue() != "Vasya" || !got[0].Values[1].GetNull() {
+		t.Fatal(got)
+	}
+	b.count(0, "FROM NODE('node-3:1') AS n RETURN n._id")
+	b.count(0, "FROM NODE('node-99:1') AS n RETURN n._id")
 	for _, row := range b.run("SHOW PROPERTIES") {
 		if strings.Contains(row.String(), "phone") {
 			t.Fatal(row)
@@ -238,6 +246,7 @@ func TestEdgeProjection(t *testing.T) {
 	a.call("DROP DOMAIN crm RESTRICT", codes.InvalidArgument)
 	a.run("UNEXPOSE NODE 'node-1:1' FROM DOMAIN crm")
 	b.count(0, "FROM EDGE AS e RETURN e")
+	b.count(0, "FROM EDGE('edge-1:1') AS e RETURN e._id")
 	a.count(1, "FROM EDGE AS e RETURN e")
 }
 

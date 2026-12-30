@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math"
 	"sync/atomic"
+	"time"
 
 	"github.com/cockroachdb/pebble"
 )
@@ -15,23 +16,35 @@ const (
 )
 
 type pendingWrite struct {
-	ctx     context.Context
-	batch   *pebble.Batch
-	done    chan error
-	size    int
-	claimed atomic.Bool
+	installsIndex    bool
+	ctx              context.Context
+	batch            *pebble.Batch
+	done             chan error
+	size             int
+	claimed          atomic.Bool
+	queued, admitted time.Time
 }
 
 // The caller retains its transaction locks and owns the batch until done.
 // Cancellation after admission must wait for the definitive commit result.
-func (r *Replication) submit(ctx context.Context, b *pebble.Batch) error {
+func (r *Replication) submit(ctx context.Context, b *pebble.Batch, installsIndex bool) error {
 	if b.Count() == 0 {
 		return ctx.Err()
 	}
 	if b.Len() > maxTransactionBytes {
 		return ErrReplicationSize
 	}
-	w := &pendingWrite{ctx: ctx, batch: b, done: make(chan error, 1), size: b.Len()}
+	w := &pendingWrite{installsIndex: installsIndex, ctx: ctx, batch: b, done: make(chan error, 1), size: b.Len()}
+	if timing, _ := ctx.Value(writeTimingKey{}).(*WriteTiming); timing != nil {
+		w.queued = time.Now()
+		defer func() {
+			end := w.admitted
+			if end.IsZero() {
+				end = time.Now()
+			}
+			timing.AdmissionWait += end.Sub(w.queued)
+		}()
+	}
 	select {
 	case r.writes <- w:
 		select {
@@ -86,6 +99,9 @@ func (r *Replication) commitLoop() {
 			if !w.claimed.CompareAndSwap(false, true) {
 				continue
 			}
+			if !w.queued.IsZero() {
+				w.admitted = time.Now()
+			}
 			if err := w.ctx.Err(); err != nil {
 				w.done <- err
 			} else {
@@ -110,12 +126,18 @@ func (r *Replication) commitGroup(group []*pendingWrite) error {
 		if s.LSN == math.MaxUint64 {
 			return errors.New("replication LSN exhausted")
 		}
-		payload, err := encodeBatch(w.batch)
+		payload, err := r.encodeBatch(w.batch)
 		if err != nil {
 			return err
 		}
 		if err := b.Apply(w.batch, nil); err != nil {
 			return err
+		}
+		if w.installsIndex && !s.Indexed {
+			if err := b.Set(layoutKey, []byte(r.db.indexedLayout), nil); err != nil {
+				return err
+			}
+			s.Indexed = true
 		}
 		s.LSN++
 		s.Bytes += int64(len(payload))

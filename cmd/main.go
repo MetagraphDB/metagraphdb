@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -35,40 +36,32 @@ var cpuprofile = flag.String("cpuprofile", "", "write cpu profile to file")
 
 var configFilePath = flag.String("config", "", "config file path")
 
-// var memprofile = flag.String("memprofile", "", "write mem profile to file")
-
-// func memProfile() {
-// 	if *memprofile != "" {
-// 		memf, err := os.Create(*memprofile)
-// 		if err != nil {
-// 			log.Fatal(err)
-// 		}
-// 		pprof.WriteHeapProfile(memf)
-// 		defer memf.Close()
-// 	}
-
-// }
-
-func setupLogging(conf *config.Config) {
+func setupLogging(conf *config.Config) (func() error, error) {
 	level, err := log.ParseLevel(conf.Logging.Level)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-	log.SetLevel(level)
-
-	log.SetFormatter(&log.TextFormatter{TimestampFormat: time.RFC3339, FullTimestamp: true})
-	logFile := conf.Logging.Path
-
-	if logFile != "-" {
-		logF, err := os.OpenFile(logFile, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0666)
+	output := os.Stderr
+	if conf.Logging.Path != "-" {
+		output, err = os.OpenFile(conf.Logging.Path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
-			panic(err)
+			return nil, err
 		}
-		log.SetOutput(logF)
-		defer logF.Close()
-	} else {
-		log.SetOutput(os.Stderr)
 	}
+	logger := log.StandardLogger()
+	previous, format, oldLevel := logger.Out, logger.Formatter, logger.GetLevel()
+	log.SetLevel(level)
+	log.SetFormatter(&log.TextFormatter{TimestampFormat: time.RFC3339, FullTimestamp: true})
+	log.SetOutput(output)
+	return func() error {
+		log.SetOutput(previous)
+		log.SetFormatter(format)
+		log.SetLevel(oldLevel)
+		if output != os.Stderr {
+			return output.Close()
+		}
+		return nil
+	}, nil
 }
 
 func logConfig() {
@@ -105,12 +98,23 @@ func main() {
 		return
 	}
 
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run() (result error) {
 	conf, err := config.LoadConfig(*configFilePath)
 	if err != nil {
-		panic(err)
+		return err
 	}
 
-	setupLogging(conf)
+	closeLog, err := setupLogging(conf)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, closeLog()) }()
 
 	log.Infof("CONFIG FILE PATH: %v", *configFilePath)
 
@@ -121,69 +125,96 @@ func main() {
 	if cfg := conf.Security; cfg.UseTLS() {
 		creds, err := credentials.NewServerTLSFromFile(cfg.CertFile, cfg.KeyFile)
 		if err != nil {
-			panic(err)
+			return err
 		}
 		opts = append(opts, grpc.Creds(creds))
 	}
 
 	endpoint, err := replication.Prepare(conf.Replication)
 	if err != nil {
-		panic(err)
+		return err
 	}
 	mdb, err := db.NewMetagraphDB(conf)
 	if err != nil {
-		panic(err)
+		return err
 	}
 
+	defer func() {
+		err := mdb.Close()
+		if err != nil {
+			log.WithError(err).Error("Failed to close Pebble")
+		}
+		result = errors.Join(result, err)
+		log.Info("Server stopped")
+	}()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	metaDbService, err := metadb.NewService(ctx, mdb)
 	if err != nil {
-		panic(err)
+		return err
 	}
-
-	defer func() {
-		if err := mdb.Close(); err != nil {
-			log.WithError(err).Error("Failed to close Pebble")
-		}
-	}()
 
 	stopReplication, err := endpoint.Start(mdb.Replication())
 	if err != nil {
-		panic(err)
+		return err
 	}
 	defer stopReplication()
+	stopStatus, err := replication.ServeStatus(conf.Replication.StatusSocket, mdb.Replication())
+	if err != nil {
+		return err
+	}
+	defer stopStatus()
 
 	s := grpc.NewServer(opts...)
 	pb.RegisterMetagraphDBServer(s, metaDbService)
 
 	lis, err := net.Listen("tcp", net.JoinHostPort(conf.System.Host, fmt.Sprint(conf.System.Port)))
 	if err != nil {
-		log.Fatalf("failed to listen: %v", err)
+		return fmt.Errorf("failed to listen: %w", err)
 	}
 
+	defer lis.Close()
 	if conf.Security != nil && !conf.Security.UseTLS() {
 		log.Warnf("gRPC TLS disabled on %s: passwords, tokens and data travel in plaintext", lis.Addr())
 	}
 	log.Infof("Server listening at %v", lis.Addr())
 
-	// Create a channel to listen for server shutdown notifications
-	shutdown := make(chan os.Signal, 1)
-	signal.Notify(shutdown, os.Interrupt, syscall.SIGTERM, syscall.SIGINT)
-
-	go func() {
-		<-shutdown
+	shutdown, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- serve(s, lis, *cpuprofile) }()
+	select {
+	case err := <-done:
+		s.Stop()
+		return err
+	case <-shutdown.Done():
+		stop()
 		log.Info("Shutting down server gracefully...")
+		drain(s, 10*time.Second)
+		err := <-done
+		if errors.Is(err, grpc.ErrServerStopped) {
+			return nil
+		}
+		return err
+	}
+}
 
-		// Create a context with a timeout for the server to finish closing
-		_, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		s.GracefulStop()
-	}()
-
-	if err := serve(s, lis, *cpuprofile); err != nil {
-		log.Fatalf("Failed to serve: %v", err)
+// A forced transport close cancels outstanding RPCs. Wait for the handlers
+// before closing the replication endpoint and the underlying database.
+func drain(s interface {
+	GracefulStop()
+	Stop()
+}, grace time.Duration) {
+	done := make(chan struct{})
+	go func() { s.GracefulStop(); close(done) }()
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		log.Warn("Grace period expired, canceling active RPCs")
+		s.Stop()
+		<-done
 	}
 }
 

@@ -37,7 +37,7 @@ func (e *execution) scanOrderedEntities(plan *query.Plan, kind graphid.EntityTyp
 	row := bindings{{Cell: Cell{Type: plan.Source().Type()}}}
 	var attributeHead graphid.GraphID
 	row[0].attributeHead = &attributeHead
-	return classifyReadError(e.db.VisitQueryEntitiesAfter(kind, lower, func(id, head graphid.GraphID) error {
+	return classifyReadError(e.db.VisitQueryEntityRange(kind, lower, plan.Order()[0].Descending, func(id, head graphid.GraphID) error {
 		if err := e.charge(); err != nil {
 			return err
 		}
@@ -131,6 +131,12 @@ func (e *execution) readOrderedRows(plan *query.Plan, yield func(bindings) error
 	if limited && limit <= keep-plan.Offset() {
 		keep = limit + plan.Offset()
 	}
+	if limited && plan.Offset() > 0 && keep > 0 {
+		cols := plan.Columns()
+		if _, _, ok := plan.OrderedEntityScan(); ok && len(cols) == 1 && cols[0].Expr.Kind() == query.OP_FIELD_ID && cols[0].Expr.Input().Kind() == query.OP_BINDING && cols[0].Expr.Input().BindingIndex() == 0 {
+			return e.readIDPage(plan, keep, yield)
+		}
+	}
 	order := rowHeap{keys: plan.Order()}
 	scratch := make([]Cell, len(order.keys))
 	used, position := 0, 0
@@ -141,6 +147,9 @@ func (e *execution) readOrderedRows(plan *query.Plan, yield func(bindings) error
 		for i, key := range order.keys {
 			v, err := e.scalar(key.Expr, input)
 			if err != nil {
+				return err
+			}
+			if err := scalarOperands("ORDER BY", v.Cell); err != nil {
 				return err
 			}
 			scratch[i] = v.Cell
@@ -173,7 +182,7 @@ func (e *execution) readOrderedRows(plan *query.Plan, yield func(bindings) error
 		row.keys, row.inputs = slices.Clone(scratch), slices.Clone(input)
 		for i, input := range row.inputs {
 			if input.Path != nil {
-				row.inputs[i].Path = &Path{Cost: input.Path.Cost, Nodes: slices.Clone(input.Path.Nodes), Edges: slices.Clone(input.Path.Edges)}
+				row.inputs[i].Path = input.Path.clone()
 			}
 		}
 		used = retained + row.bytes
@@ -229,9 +238,101 @@ func orderedRowBytes(row orderedRow) int {
 			size += retainedPayload(input.Cell)
 		}
 		if input.Path != nil {
-			size += int(unsafe.Sizeof(Path{})) +
+			size += int(unsafe.Sizeof(Path{})) + len(input.Path.Reversed) +
 				(len(input.Path.Nodes)+len(input.Path.Edges))*int(unsafe.Sizeof(graphid.GraphID{}))
 		}
 	}
 	return size
+}
+
+// pageIDs is a bounded heap of the best primary IDs in a plain scan.
+// On a legacy (little-endian) layout OFFSET cannot be translated into
+// a physical seek. Avoid retaining an entire binding and sort cell per ID.
+type pageIDs struct {
+	values []uint64
+	desc   bool
+}
+
+func (p pageIDs) Len() int { return len(p.values) }
+func (p pageIDs) Less(i, j int) bool {
+	if p.desc {
+		return p.values[i] < p.values[j]
+	}
+	return p.values[i] > p.values[j]
+}
+func (p pageIDs) Swap(i, j int) { p.values[i], p.values[j] = p.values[j], p.values[i] }
+func (p *pageIDs) Push(x any)   { p.values = append(p.values, x.(uint64)) }
+func (p *pageIDs) Pop() any {
+	i := len(p.values) - 1
+	x := p.values[i]
+	p.values = p.values[:i]
+	return x
+}
+
+func (e *execution) readIDPage(plan *query.Plan, keep int64, yield func(bindings) error) error {
+	ids := pageIDs{desc: plan.Order()[0].Descending}
+	limit := e.db.Config.Query.Effective().SortMaxBytes
+	err := e.readRows(plan, func(row bindings) error {
+		if err := e.charge(); err != nil {
+			return err
+		}
+		id := row[0].GraphID.Marshall()
+		if int64(ids.Len()) < keep {
+			if ids.Len() == cap(ids.values) {
+				// Include the transient allocation while growing the buffer.
+				size := min(int64(max(1, ids.Len()*2)), keep, int64(limit/8-ids.Len()))
+				if size <= int64(ids.Len()) {
+					return &BudgetError{Reason: "sort_memory_bytes", Operator: "sort", Limit: limit, Used: ids.Len() * 8, Requested: (ids.Len() + 1) * 8, Work: e.work}
+				}
+				grown := make([]uint64, ids.Len(), int(size))
+				copy(grown, ids.values)
+				if e.profile != nil {
+					e.profile[profileSort].peakBytes = max(e.profile[profileSort].peakBytes, (cap(grown)+cap(ids.values))*8)
+				}
+				ids.values = grown
+			}
+			ids.values = append(ids.values, id)
+			if int64(ids.Len()) == keep {
+				if err := e.chargeWork(ids.Len()); err != nil {
+					return err
+				}
+				heap.Init(&ids)
+			}
+		} else if ids.desc && id > ids.values[0] || !ids.desc && id < ids.values[0] {
+			if err := e.chargeWork(bits.Len(uint(ids.Len()))); err != nil {
+				return err
+			}
+			ids.values[0] = id
+			heap.Fix(&ids, 0)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if int64(ids.Len()) <= plan.Offset() {
+		return nil
+	}
+	if err := e.chargeWork(ids.Len() * bits.Len(uint(ids.Len()))); err != nil {
+		return err
+	}
+	slices.Sort(ids.values)
+	if ids.desc {
+		slices.Reverse(ids.values)
+	}
+	row := bindings{{Cell: Cell{Type: plan.Source().Type()}}}
+	for _, raw := range ids.values {
+		if err := e.ctx.Err(); err != nil {
+			return err
+		}
+		id, err := graphid.Unmarshall(raw)
+		if err != nil {
+			return ErrData
+		}
+		row[0].GraphID = id
+		if err := yield(row); err != nil {
+			return err
+		}
+	}
+	return nil
 }

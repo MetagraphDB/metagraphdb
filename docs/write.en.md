@@ -492,3 +492,28 @@ WRITE FOR r IN $rows {
 The server checks [constraints](query-catalog.en.md#property-constraints) and response size before commit. If the last command fails or the response exceeds the limit, the server also rolls back earlier changes. If the client disconnects or times out before receiving confirmation, check the database state first. Retrying `CREATE` blindly can produce duplicates. If you split a batch, each part commits separately.
 
 [Selection-based writes and edge operations](query-writes.en.md) · [Transactions and retries](transactions.en.md) · [MDB Query reference](query.en.md)
+
+## Write timing
+
+Set gRPC request metadata `metagraph-write-timing` to `1` for a successful commit breakdown. Trailer names start with `metagraph-write-`. Fields ending in `-ns` contain integer nanoseconds.
+
+| Suffix | Interval |
+| --- | --- |
+| `attempts` | Number of storage write attempts |
+| `storage-ns` | Total time in storage, including retries and cleanup |
+| `execute-ns` | Transaction body, including lock acquisition |
+| `finalize-ns` | Final checks and flushing pending updates into the batch |
+| `publication-ns` | Publication, including queueing and sync completion |
+| `admission-wait-ns` | Portion of publication spent waiting for group admission |
+| `release-ns` | Releasing locks |
+| `release-wait-ns` | Portion of release spent waiting for the lock table mutex |
+
+The existing `commit-ns` and `commit-wait-ns` fields remain available. In standalone mode they describe Pebble commit time and the wait included in it. On a primary the first covers the entire coordinator call, the second is zero. Sum only execute, finalize, publication and release to avoid double counting. RPC duration also includes query parsing and transport.
+
+### Snapshot publication
+
+Ordinary reads pin the last published generation. During WAL sync new readers can immediately use the previous version. Following a successful write response, a new read on the same instance sees that write or a later state. Long reads retain older versions until the last reference is released.
+
+Standalone groups admit up to 32 ready batches and 8 MiB combined. A larger single batch runs alone. If multiple queued batches together fit in 4 KiB, the server merges the selected group into a single Pebble commit. Otherwise each batch commits separately. Success responses follow publication of the whole group. There is no batching timer. For merged batches, `commit-ns` and `commit-wait-ns` describe the shared commit. [Replication](replication.en.md) preserves individual transaction positions.
+
+For simple field projections by literal ID without parameters, catalog binding or an RBAC session, the server reuses up to 256 plans with at most 1,024 bytes of text each. Changed limits trigger recompilation. Each invocation reads its own snapshot. During write requests the service limits concurrent execution of these projections to half of GOMAXPROCS rounded down, with a minimum of one. Queued reads respect cancellation and deadlines.

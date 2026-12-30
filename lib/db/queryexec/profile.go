@@ -12,6 +12,7 @@ type profileOperator uint8
 
 const (
 	profileTotal profileOperator = iota
+	profilePrepare
 	profileRead
 	profileSource
 	profileMatch
@@ -24,7 +25,7 @@ const (
 )
 
 var profileNames = [profileCount]string{
-	profileTotal: "Query", profileRead: "ReadRows", profileSource: "Source", profileMatch: "Match", profileFilter: "Filter", profileSort: "Sort",
+	profileTotal: "Query", profilePrepare: "Prepare", profileRead: "ReadRows", profileSource: "Source", profileMatch: "Match", profileFilter: "Filter", profileSort: "Sort",
 	profileAggregate: "AggregateOrDistinct", profileProject: "ProjectCell", profileAttribute: "LoadAttribute",
 }
 
@@ -54,7 +55,10 @@ func (e *execution) countOutput(op profileOperator, yield func(bindings) error) 
 }
 
 func (e *execution) executeProfile(plan *query.Plan) (Result, error) {
-	e.profile = &queryProfile{}
+	// Preparation is already complete. Include it in the top-level totals
+	// once, without charging again when collecting the report.
+	e.profile[profileTotal].elapsed = e.profile[profilePrepare].elapsed
+	e.profile[profileTotal].work = e.profile[profilePrepare].work
 	finish := e.measure(profileTotal)
 	result, err := e.execute(plan)
 	finish()
@@ -70,7 +74,7 @@ func (e *execution) executeProfile(plan *query.Plan) (Result, error) {
 		for _, c := range row {
 			e.profile[profileTotal].peakBytes += c.payloadBytes()
 			if c.Path != nil {
-				e.profile[profileTotal].peakBytes += 10 * (len(c.Path.Nodes) + len(c.Path.Edges))
+				e.profile[profileTotal].peakBytes += c.Path.minBytes()
 			}
 		}
 	}

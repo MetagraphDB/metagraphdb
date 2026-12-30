@@ -32,7 +32,8 @@ function rowHasGraph(row) {
   for (const cell of cells(row.values)) if (cell.node || cell.edge || cell.fragment || cell.path) return true;
   return false;
 }
-function model(rows, limit = 350) {
+function model(rows, limit = 350, primaryRows = rows.length) {
+  let invalidTopology = false;
   const nodes = new Map(),
     edges = new Map(),
     fragments = new Map();
@@ -51,16 +52,37 @@ function model(rows, limit = 350) {
       });
     return fragments.get(id);
   }
+  const validId = (id) => typeof id === "string" && id.length > 0;
+  function edge(x, primary) {
+    if (![x.id, x.fromId, x.toId].every(validId)) {
+      invalidTopology = true;
+      return;
+    }
+    const old = edges.get(x.id);
+    if (old) {
+      // A later expansion can read a different snapshot after REWIRE.
+      // It cannot establish the orientation of an earlier path.
+      if (!primary && old.unknownDirection) return;
+      const same = old.fromId === x.fromId && old.toId === x.toId;
+      const reverse = old.fromId === x.toId && old.toId === x.fromId;
+      if (!same && !(reverse && (old.unknownDirection || x.unknownDirection))) {
+        invalidTopology = true;
+        old.unknownDirection = true;
+        old.conflict = true;
+        return;
+      }
+      if (old.conflict || x.unknownDirection || (x.stub && !old.stub)) return;
+    }
+    node(x.fromId);
+    node(x.toId);
+    edges.set(x.id, { ...x, kind: "edge" });
+  }
   for (let i = 0; i < rows.length; i++) {
     for (const cell of cells(rows[i].values)) {
       const x = cell.node || cell.edge;
       if (x) {
         if (cell.node) Object.assign(node(x.id), x, { stub: false });
-        else {
-          node(x.fromId);
-          node(x.toId);
-          edges.set(x.id, { ...x, kind: "edge" });
-        }
+        else edge(x, i < primaryRows);
         if (x.memberOfId) fragment(x.memberOfId).members.add(x.id);
       }
       if (cell.fragment) {
@@ -73,17 +95,30 @@ function model(rows, limit = 350) {
         if (f.matchedMemberId) fragment(f.id).members.add(f.matchedMemberId);
       }
       if (cell.path) {
-        const ids = cell.path.nodeIds;
+        const { nodeIds: ids, edgeIds = [], directions = [] } = cell.path;
+        if (!Array.isArray(ids) || !Array.isArray(edgeIds) || !Array.isArray(directions) ||
+            !ids.every(validId) || !edgeIds.every(validId) || ids.length !== edgeIds.length + 1 ||
+            (directions.length && directions.length !== edgeIds.length)) {
+          invalidTopology = true;
+          continue;
+        }
         ids.forEach(node);
-        cell.path.edgeIds?.forEach((id, i) => {
-          if (!edges.has(id))
-            edges.set(id, { kind: "edge", id, fromId: ids[i], toId: ids[i + 1], stub: true });
+        edgeIds.forEach((id, step) => {
+          const dir = directions[step];
+          const reverse = dir === "REVERSE";
+          edge({
+            id,
+            fromId: ids[step + Number(reverse)],
+            toId: ids[step + Number(!reverse)],
+            unknownDirection: !reverse && dir !== "FORWARD",
+            stub: true,
+          }, i < primaryRows);
         });
       }
     }
     if (nodes.size + edges.size + fragments.size > limit) {
       // Rebuild the bounded prefix without any part of the overflowing row.
-      return { ...model(rows.slice(0, i), limit), truncatedAt: i };
+      return { ...model(rows.slice(0, i), limit, primaryRows), truncatedAt: i };
     }
   }
   const all = new Map([...nodes, ...edges, ...fragments]);
@@ -93,7 +128,7 @@ function model(rows, limit = 350) {
   for (const f of fragments.values()) {
     if (all.has(f.ownerId)) all.get(f.ownerId).fragmentId = f.id;
   }
-  return { nodes, edges, fragments, all };
+  return { nodes, edges, fragments, all, invalidTopology };
 }
 
 // Direct inclusion is independent for an edge and for each endpoint.
@@ -126,6 +161,7 @@ function withContainers(g, complete = false) {
   }
   if (!complete) return g;
   for (const e of g.edges.values()) {
+    if (e.unknownDirection) continue;
     const from = g.nodes.get(e.fromId).groups,
       to = g.nodes.get(e.toId).groups;
     e.exits = [...from].filter((id) => !to.has(id));

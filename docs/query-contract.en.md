@@ -63,7 +63,7 @@ Query SHALL sum direct member counts over all fragment occurrences and return th
 
 ### Requirement: A single consistent read boundary
 
-The engine MUST open exactly one Pebble snapshot for the entire read plan. Subqueries and operators SHALL use repositories bound to that snapshot. A new snapshot SHALL include writes acknowledged after synchronous persistence. If a fatal sync error causes Pebble to terminate the process, the service SHALL remain unavailable until it reopens the database and recovers the log. The client receives a transport error. The call has no successful result.
+The engine MUST pin one published Pebble snapshot for the entire read plan. Concurrent readers may share the same snapshot. Subqueries and operators SHALL use repositories bound to that snapshot. A read SHALL reflect every local write acknowledged before it started, or a later state. If a fatal sync error causes Pebble to terminate the process, the service SHALL remain unavailable until it reopens the database and recovers the log. The client receives a transport error. The call has no successful result.
 
 #### Scenario: Concurrent write
 - **WHEN** a write commits between two reads in one plan
@@ -71,12 +71,12 @@ The engine MUST open exactly one Pebble snapshot for the entire read plan. Subqu
 
 #### Scenario: Synchronization in progress
 - **WHEN** a query requests a snapshot while a write awaits sync confirmation
-- **THEN** the query waits for confirmation within its deadline or fails with a context error
-- **AND** existing snapshots remain usable
+- **THEN** an ordinary read uses the last published generation without waiting for WAL sync
+- **AND** a minimum-position read still waits for publication of the required position subject to its deadline and cancellation
 
 #### Scenario: Interrupted execution
 - **WHEN** the deadline expires, the request is canceled or the traversal budget runs out
-- **THEN** the engine closes the iterators and snapshot and the RPC returns the corresponding error without partial rows
+- **THEN** the engine closes its iterators, releases its snapshot reference and the RPC returns the corresponding error without partial rows
 
 ### Requirement: Public gRPC contract
 
@@ -488,7 +488,7 @@ Independent write queries SHALL run concurrently. Committed transactions MUST pr
 #### Scenario: Group commit
 - **WHEN** several independent batches are ready for writing during WAL synchronization
 - **THEN** they MAY be synchronized together while preserving the atomicity of each query
-- **AND** readers waiting for the group to finish receive a snapshot before the next group is published or terminate on cancellation or error
+- **AND** in standalone mode any success acknowledgement MUST follow publication of the group snapshot. While some members are still waiting for WAL sync, ordinary readers use the previous generation
 
 #### Scenario: Resource queue
 - **WHEN** several transactions request incompatible locks on the same resource

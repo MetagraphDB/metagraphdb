@@ -19,12 +19,12 @@ import (
 	"metagraph-db/lib/config"
 )
 
-func TestPebbleSnapshotWaitsForWAL(t *testing.T) {
-	t.Run("standalone", func(t *testing.T) { testSnapshotWaitsForWAL(t, false) })
-	t.Run("replication", func(t *testing.T) { testSnapshotWaitsForWAL(t, true) })
+func TestPebbleSnapshotDuringWAL(t *testing.T) {
+	t.Run("standalone", func(t *testing.T) { testSnapshotDuringWAL(t, false) })
+	t.Run("replication", func(t *testing.T) { testSnapshotDuringWAL(t, true) })
 }
 
-func testSnapshotWaitsForWAL(t *testing.T, replicated bool) {
+func testSnapshotDuringWAL(t *testing.T, replicated bool) {
 	ctx := context.Background()
 	started, release := make(chan struct{}), make(chan struct{})
 	var armed atomic.Bool
@@ -45,7 +45,7 @@ func testSnapshotWaitsForWAL(t *testing.T, replicated bool) {
 	defer db.Close()
 	defer releaseSync()
 	if replicated {
-		if err := db.openReplication(replicationOpts(config.Master), "keys"); err != nil {
+		if err := db.openReplication(replicationOpts(config.Master), "keys", false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -71,14 +71,19 @@ func testSnapshotWaitsForWAL(t *testing.T, replicated bool) {
 		if replicated && db.replication.Position().LSN != 0 {
 			t.Fatal("published unsynced position")
 		}
-		deadline, cancel := context.WithTimeout(ctx, 25*time.Millisecond)
-		defer cancel()
-		got := db.WithView(deadline, false, func(*PebbleView) error {
-			t.Error("new snapshot opened while WAL sync was blocked")
+		// Even a new reader sees the previous durable generation without
+		// waiting for this writer. Existing readers share the same snapshot.
+		got := db.WithView(ctx, false, func(v *PebbleView) error {
+			if v.reader != old.reader || !v.IsSnapshot() {
+				t.Fatal("snapshot changed before publication")
+			}
+			if _, err := NewPebbleStore(v, PebbleNodes).GetBytes([]byte("key")); !errors.Is(err, ErrKeyNotFound) {
+				t.Fatal("read an unsynced key", err)
+			}
 			return nil
 		})
-		if !errors.Is(got, context.DeadlineExceeded) {
-			t.Errorf("snapshot wait returned %v, want deadline exceeded", got)
+		if got != nil {
+			t.Fatal(got)
 		}
 		// Independent work can start during a sync. A canceled second
 		// commit must not replace the first writer's publication barrier.

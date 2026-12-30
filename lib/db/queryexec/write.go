@@ -106,6 +106,9 @@ func executeWritePlan(ctx context.Context, db *database.MetagraphDb, plan *query
 			if err := exec.validateConstraints(constraints); err != nil {
 				return err
 			}
+			if exec.indexes != nil {
+				batch.PropertyIndexStore().IndexesSynchronized()
+			}
 			if check != nil {
 				checked = true
 				return check(result)
@@ -187,6 +190,7 @@ func (e *execution) runWriteRows(queryPlan *query.Plan, columns []query.Column, 
 	bytes := 0
 	resultLimit := e.resultLimit()
 	q := e.db.Config.Query.Effective()
+	e.prepareMergeLookup(steps, plan.RowCount(), q.SortMaxBytes)
 	budget := writeBudget{maxSteps: min(plan.StepLimit(), q.WriteMaxSteps), maxRows: min(plan.RowLimit(), q.WriteMaxRows)}
 	split := len(steps)
 	for i, step := range steps {
@@ -483,7 +487,7 @@ func (e *execution) fetchMetaEntity(id graphid.GraphID) (entities.MetaEntity, er
 	}
 }
 
-func (e *execution) deleteEntity(id graphid.GraphID, cascade bool) error {
+func (e *execution) deleteEntity(ctx context.Context, id graphid.GraphID, cascade bool) error {
 	var cmd commands.Command
 	switch id.EntityType {
 	case graphid.ENTITY_TYPE_NODE:
@@ -495,7 +499,7 @@ func (e *execution) deleteEntity(id graphid.GraphID, cascade bool) error {
 	default:
 		return fmt.Errorf("unsupported delete entity kind %d", id.EntityType)
 	}
-	err := cmd.Execute(e.db, e.ctx)
+	err := cmd.Execute(e.db, ctx)
 	if errors.Is(err, database.ErrFragmentOwnerInCascade) {
 		return fmt.Errorf("%w: каскад достигает владельца фрагмента", ErrPrecondition)
 	}

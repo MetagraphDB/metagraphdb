@@ -13,6 +13,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
@@ -28,6 +29,8 @@ type source struct {
 }
 
 func (s *source) Pull(stream pb.Replication_PullServer) error {
+	caps := metadata.ValueFromIncomingContext(stream.Context(), "metagraph-property-index")
+	supported := len(caps) == 1 && caps[0] == "v1"
 	var expected *pb.Cursor
 	for {
 		c, err := stream.Recv()
@@ -42,6 +45,11 @@ func (s *source) Pull(stream pb.Replication_PullServer) error {
 		}
 		peer := storage.Position{Cluster: c.Cluster, Instance: c.Instance, Format: c.Format, Epoch: c.Epoch, History: c.History, LSN: c.Lsn}
 		err = s.journal.Export(stream.Context(), peer, func(t storage.Transfer, write func(io.Writer) error) error {
+			// Check each transfer. An index may have been installed while
+			// an older follower was waiting on the stream.
+			if !supported && s.journal.UsesPropertyIndexes() {
+				return status.Error(codes.FailedPrecondition, "replica must support property-index-v1")
+			}
 			h := &pb.Header{History: t.History, Lsn: t.LSN, Snapshot: t.Snapshot, Head: t.Head, More: t.More}
 			if err := sendTransfer(stream, h, write); err != nil {
 				return err
@@ -142,13 +150,13 @@ func (r *frameReader) Read(p []byte) (int, error) {
 func follow(ctx context.Context, client pb.ReplicationClient, r *storage.Replication) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	stream, err := client.Pull(ctx)
+	stream, err := client.Pull(metadata.AppendToOutgoingContext(ctx, "metagraph-property-index", "v1"))
 	if err != nil {
 		return err
 	}
 	for {
-		pos := r.Position()
-		if !r.Ready() {
+		pos, ready := r.Status()
+		if !ready {
 			pos.History = ""
 		}
 		c := &pb.Cursor{Cluster: pos.Cluster, Instance: pos.Instance, Format: pos.Format, Epoch: pos.Epoch, History: pos.History, Lsn: pos.LSN}

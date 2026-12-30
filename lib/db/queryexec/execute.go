@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"slices"
 	"time"
 
 	"metagraph-db/lib/config"
@@ -63,9 +62,10 @@ type Properties struct {
 }
 
 type Path struct {
-	Cost  int64
-	Nodes []graphid.GraphID
-	Edges []graphid.GraphID
+	Cost     int64
+	Nodes    []graphid.GraphID
+	Edges    []graphid.GraphID
+	Reversed []bool // aligned with Edges, true for a step against the stored direction
 }
 
 type Result struct {
@@ -88,6 +88,8 @@ type value struct {
 type bindings []value
 
 type execution struct {
+	mergeLookup     *mergeLookup
+	indexes         *propertyIndexes
 	view            *visibility
 	guard           *writeGuard
 	activeTypeIDs   map[uint64]bool
@@ -120,6 +122,20 @@ func ExecutePlan(ctx context.Context, db *database.MetagraphDb, plan *query.Plan
 // ExecutePlanChecked checks the complete result before committing a write.
 // The callback must only prepare or validate the result, since commit can still fail.
 func ExecutePlanChecked(ctx context.Context, db *database.MetagraphDb, plan *query.Plan, check func(Result) error) (Result, error) {
+	return executeChecked(ctx, db, plan, check, nil)
+}
+
+// ExecuteReadRows passes only final rows of one read branch to a synchronous
+// consumer. The consumer must discard all accumulated rows on any error.
+func ExecuteReadRows(ctx context.Context, db *database.MetagraphDb, plan *query.Plan, emit func([]Cell) error) error {
+	if plan == nil || plan.Write() != nil || plan.IsProfile() || len(plan.Sets()) != 0 || emit == nil {
+		return errors.New("expected a single read branch")
+	}
+	_, err := executeChecked(ctx, db, plan, nil, emit)
+	return err
+}
+
+func executeChecked(ctx context.Context, db *database.MetagraphDb, plan *query.Plan, check func(Result) error, emit func([]Cell) error) (Result, error) {
 	if plan == nil || (plan.Source() == nil && plan.Write() == nil) || plan.IsExplain() {
 		return Result{}, errors.New("a validated execution plan is required")
 	}
@@ -131,7 +147,7 @@ func ExecutePlanChecked(ctx context.Context, db *database.MetagraphDb, plan *que
 	}
 	var result Result
 	exec := execution{ctx: ctx, readOnly: true, workBudget: limits.WorkBudget}
-	err := project(ctx, db, exec.charge, func(snapshot *database.MetagraphDb, v *visibility) error {
+	err := exec.projectRead(plan, db, func(snapshot *database.MetagraphDb, v *visibility) error {
 		if plan.CatalogResolved() {
 			c, err := loadCatalog(snapshot)
 			if err != nil {
@@ -143,7 +159,9 @@ func ExecutePlanChecked(ctx context.Context, db *database.MetagraphDb, plan *que
 		}
 		exec.db, exec.view = snapshot, v
 		var err error
-		if plan.IsProfile() {
+		if emit != nil {
+			result, err = exec.executeBranchTo(plan, emit)
+		} else if plan.IsProfile() {
 			result, err = exec.executeProfile(plan)
 		} else {
 			result, err = exec.execute(plan)
@@ -199,6 +217,10 @@ func (e *execution) chargeWork(count int) error {
 }
 
 func (e *execution) executeBranch(plan *query.Plan) (Result, error) {
+	return e.executeBranchTo(plan, nil)
+}
+
+func (e *execution) executeBranchTo(plan *query.Plan, emit func([]Cell) error) (Result, error) {
 	columns := plan.Columns()
 	result := Result{Columns: make([]string, len(columns))}
 	for i, c := range columns {
@@ -209,17 +231,19 @@ func (e *execution) executeBranch(plan *query.Plan) (Result, error) {
 		return result, nil
 	}
 	if plan.Aggregate() || plan.DistinctRows() {
-		return e.aggregate(plan, columns, result)
+		return e.aggregate(plan, columns, result, emit)
 	}
 	// The wire encoding uses at least two bytes per row and four per cell.
 	// This lower bound avoids allocating obviously oversized results.
+	count := 0
 	minRowBytes := 2 + 4*len(columns)
 	resultBytes := 0
 	resultLimit := e.resultLimit()
 	tooLarge := func(rowBytes int) error {
-		return &BudgetError{Reason: "response_projection_bytes", Operator: "project", Limit: resultLimit, Used: resultBytes, Requested: rowBytes, Work: e.work, Rows: len(result.Rows)}
+		return &BudgetError{Reason: "response_projection_bytes", Operator: "project", Limit: resultLimit, Used: resultBytes, Requested: rowBytes, Work: e.work, Rows: count}
 	}
 	offset := plan.Offset()
+	group := e.groupAttributes(columns)
 	project := func(binding bindings) error {
 		if offset > 0 {
 			offset--
@@ -228,6 +252,19 @@ func (e *execution) executeBranch(plan *query.Plan) (Result, error) {
 		rowBytes := minRowBytes
 		if rowBytes > resultLimit-resultBytes {
 			return tooLarge(rowBytes)
+		}
+		if group != nil {
+			owner := &binding[group.slot]
+			if !owner.Null && owner.memberProperties == nil {
+				props, err := e.loadAttributeGroup(group, *owner, resultLimit-resultBytes-rowBytes, tooLarge, rowBytes)
+				if err != nil {
+					return err
+				}
+				// Bindings may be reused for the next record. Keep this cache
+				// scoped to this projection only.
+				owner.memberProperties = props
+				defer func() { owner.memberProperties = nil }()
+			}
 		}
 		row := make([]Cell, len(columns))
 		var sourcePath, retainedPath *Path
@@ -243,21 +280,28 @@ func (e *execution) executeBranch(plan *query.Plan) (Result, error) {
 			if v.Path != nil {
 				// A canonical ID such as node-1:1 takes at least eight bytes,
 				// plus its protobuf tag and length.
-				rowBytes += 10 * (len(v.Path.Nodes) + len(v.Path.Edges))
+				rowBytes += v.Path.minBytes()
 				if rowBytes > resultLimit-resultBytes {
 					return tooLarge(rowBytes)
 				}
 				if sourcePath != v.Path {
 					sourcePath = v.Path
-					retainedPath = &Path{Cost: v.Path.Cost, Nodes: slices.Clone(v.Path.Nodes), Edges: slices.Clone(v.Path.Edges)}
+					retainedPath = v.Path.clone()
 				}
 				v.Path = retainedPath
 			}
 			row[i] = v
 		}
 		resultBytes += rowBytes
-		result.Rows = append(result.Rows, row)
-		if limited && int64(len(result.Rows)) == limit {
+		if emit != nil {
+			if err := emit(row); err != nil {
+				return err
+			}
+		} else {
+			result.Rows = append(result.Rows, row)
+		}
+		count++
+		if limited && int64(count) == limit {
 			return errLimitReached
 		}
 		return nil
@@ -275,7 +319,7 @@ func (e *execution) executeBranch(plan *query.Plan) (Result, error) {
 	}
 	var budget *BudgetError
 	if errors.As(err, &budget) {
-		budget.Rows = len(result.Rows)
+		budget.Rows = count
 	}
 	return result, err
 }
@@ -289,10 +333,17 @@ func (e *execution) readRows(plan *query.Plan, yield func(bindings) error) error
 	if plan.WithInput() != nil {
 		return e.readWith(plan, yield)
 	}
+	if used, err := e.indexedRows(plan, yield); used {
+		return err
+	}
 	if filter, ok := plan.AttributeScan(); ok {
 		return e.scanAttributes(plan.Source(), filter, yield)
 	}
 	match, graphMatch := plan.Match()
+	var opts matchOptions
+	if graphMatch {
+		opts = matchOptionsFor(plan)
+	}
 	fragmentRows := plan.FragmentRows()
 	var member, intersection *query.Expr
 	var propertyColumns []query.Column
@@ -329,14 +380,27 @@ func (e *execution) readRows(plan *query.Plan, yield func(bindings) error) error
 		}
 		return yield(row)
 	}
+	// COUNT(*) consumes the binding synchronously without retaining it.
+	var scratch bindings
+	if plan.Aggregate() && !graphMatch && fragmentRows == nil && !plan.HasStages() && len(plan.GroupBy()) == 0 && plan.Having() == nil && len(plan.ExtraAggregates()) == 0 {
+		cols := plan.Columns()
+		if len(cols) == 1 && cols[0].Expr.Kind() == query.OP_COUNT && cols[0].Expr.Input() == nil {
+			scratch = make(bindings, 1)
+		}
+	}
 	return e.stream(plan.Source(), nil, func(source value) error {
-		initial := bindings{source}
+		initial := scratch
+		if initial == nil {
+			initial = bindings{source}
+		} else {
+			initial[0] = source
+		}
 		pass, err := e.accepts(plan.BeforeMatch(), initial, nil)
 		if err != nil || !pass {
 			return err
 		}
 		if graphMatch {
-			return e.matchRows(source, plan.FragmentScope(), match, emit)
+			return e.matchRows(source, plan.FragmentScope(), match, opts, emit)
 		}
 		if fragmentRows == nil {
 			return emit(initial, nil)
@@ -532,20 +596,41 @@ func (e *execution) stream(expr *query.Expr, binding bindings, yield func(value)
 		if err := e.charge(); err != nil {
 			return err
 		}
-		rows, err := e.execute(expr.ViewPlan())
-		if err != nil {
-			return err
-		}
-		for _, row := range rows.Rows {
+		view := expr.ViewPlan()
+		cols := view.Columns()
+		accept := func(row []Cell) error {
 			if err := e.charge(); err != nil {
 				return err
 			}
 			m := &Properties{Values: make(map[string]Cell, len(row))}
 			for i, v := range row {
-				m.Values[rows.Columns[i]] = v
-				m.bytes += 4 + len(rows.Columns[i]) + v.payloadBytes()
+				name := cols[i].Name
+				m.Values[name] = v
+				m.bytes += 4 + len(name) + v.payloadBytes()
 			}
-			if err := yield(value{Cell: Cell{Type: query.TYPE_PROPERTIES, Properties: m}}); err != nil {
+			return yield(value{Cell: Cell{Type: query.TYPE_PROPERTIES, Properties: m}})
+		}
+		if streamIDView(view) {
+			// Do not let the inner LIMIT handler swallow an outer stop signal.
+			stopped := errors.New("view consumer finished")
+			_, err := e.executeBranchTo(view, func(row []Cell) error {
+				err := accept(row)
+				if err == errLimitReached {
+					return stopped
+				}
+				return err
+			})
+			if err == stopped {
+				return errLimitReached
+			}
+			return err
+		}
+		rows, err := e.execute(view)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows.Rows {
+			if err := accept(row); err != nil {
 				return err
 			}
 		}
@@ -634,4 +719,24 @@ func (e *execution) stream(expr *query.Expr, binding bindings, yield func(value)
 		}
 		return yield(v)
 	}
+}
+
+// Limit early termination to plain identity projections. Blocking operators,
+// expressions and stored calls retain their full evaluation and error order.
+func streamIDView(p *query.Plan) bool {
+	if p.HasStages() || p.WithInput() != nil || len(p.Sets()) > 0 || p.Aggregate() || p.DistinctRows() || p.HasOrder() || p.BeforeMatch() != nil || p.FragmentRows() != nil {
+		return false
+	}
+	if _, ok := p.Match(); ok {
+		return false
+	}
+	if kind := p.Source().Kind(); kind != query.OP_SCAN_NODES && kind != query.OP_SCAN_EDGES {
+		return false
+	}
+	for _, col := range p.Columns() {
+		if col.Expr.Kind() != query.OP_FIELD_ID || col.Expr.Input() == nil || col.Expr.Input().Kind() != query.OP_BINDING || col.Expr.Input().BindingIndex() != 0 {
+			return false
+		}
+	}
+	return true
 }

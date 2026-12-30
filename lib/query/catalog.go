@@ -165,3 +165,14 @@ func (p *compiler) entityType(typ ValueType) (*Constraint, error) {
 	}
 	return def, nil
 }
+
+// IsExplainRequest also works while stored names are still unresolved.
+func IsExplainRequest(text string) bool {
+	p := compiler{lexer: lexer{text: text}}
+	p.advance()
+	if !p.word("EXPLAIN") {
+		return false
+	}
+	p.advance()
+	return !p.word("ANALYZE")
+}

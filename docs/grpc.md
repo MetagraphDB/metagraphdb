@@ -96,7 +96,7 @@ grpcurl -plaintext -proto service/metadb/pb/metadb.proto \
 
 - Список лежит в `QueryValue.list.values`. Каждый элемент — снова `QueryValue`. Для чтения списков обновите клиентские типы из [схемы v2](../service/metadb/pb/metadb.proto).
 - В `QueryValue` целое лежит в `integer`. У параметра на входе поле называется `integerValue`. `{"null":true}` означает пустую ячейку. Проверяйте вариант `oneof`, чтобы отличать пустоту от `0` и `false`.
-- Для скалярного GraphID ответ содержит `graphId` или `graphIdText`. В объектах и путях ID всегда текстовые. Путь `path` хранит `nodeIds` и `edgeIds` в порядке обхода.
+- Для скалярного GraphID ответ содержит `graphId` или `graphIdText`. В объектах и путях ID всегда текстовые. Путь `path` хранит `nodeIds` и `edgeIds` в порядке обхода. Для каждого ребра массив `directions` указывает направление шага относительно ребра. `FORWARD` означает движение от источника к цели, `REVERSE` — от цели к источнику. При `UNKNOWN` или отсутствии массива у старого сервера направление неизвестно.
 - У `node` и `edge` свойства лежат в `properties.values`. `fragmentId` указывает на собственный фрагмент. `memberOfId` сообщает конкретное прямое включение из текущего сопоставления. У ребра есть также `fromId` и `toId`.
 - У `fragment` есть `ownerId`. В зависимости от шаблона доступны `depth`, `parentId` и `matchedMemberId`. Полный запрос `FROM METAGRAPH AS x RETURN x` возвращает прямой состав в `memberIds` и признак `rows.completeMetagraph`. Для обычного чтения состава используйте [MATCH MEMBER](fragments.md#прямой-состав).
 

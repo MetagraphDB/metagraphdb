@@ -22,6 +22,9 @@ func ValidateConstraints(ctx context.Context, db *database.MetagraphDb, constrai
 func (e *execution) markChanged(id graphid.GraphID) {
 	if e.constraintIDs != nil && (id.EntityType == graphid.ENTITY_TYPE_NODE || id.EntityType == graphid.ENTITY_TYPE_EDGE) {
 		e.constraintIDs[id] = struct{}{}
+		if e.indexes != nil {
+			e.indexes.dirty[id] = struct{}{}
+		}
 	}
 }
 
@@ -29,6 +32,12 @@ func (e *execution) validateConstraints(constraints []*query.Constraint) error {
 	if len(constraints) == 0 {
 		return nil
 	}
+	if err := e.syncIndexes(); err != nil {
+		return err
+	}
+	// A legacy or invalidated index becomes authoritative only after
+	// checking the complete final graph in this transaction.
+	checkAll := e.constraintIDs == nil || e.indexes != nil && e.indexes.validateAll
 	changed := make(map[graphid.EntityType][]graphid.GraphID)
 	for id := range e.constraintIDs {
 		changed[id.EntityType] = append(changed[id.EntityType], id)
@@ -39,12 +48,13 @@ func (e *execution) validateConstraints(constraints []*query.Constraint) error {
 	limit := e.db.Config.Query.Effective().SortMaxBytes
 	for _, c := range constraints {
 		ids := changed[c.Kind]
-		if e.constraintIDs != nil && len(ids) == 0 {
+		if !checkAll && len(ids) == 0 {
 			continue
 		}
 		keys := make(map[string]struct{})
 		used := 0
-		full := e.constraintIDs == nil || c.Unique
+		indexed := !checkAll && c.Unique && e.indexes.has(indexedProperty{c.Kind, c.Property})
+		full := checkAll || c.Unique && !indexed
 		visit := func(id graphid.GraphID) error {
 			if err := e.charge(); err != nil {
 				return err
@@ -95,6 +105,9 @@ func (e *execution) validateConstraints(constraints []*query.Constraint) error {
 			}
 			if c.Type != 0 && v.Type != c.Type {
 				return violation()
+			}
+			if indexed {
+				return e.checkUniqueOwner(c, id, v.Cell, violation)
 			}
 			if c.Unique {
 				key := rowIdentity([]Cell{v.Cell})

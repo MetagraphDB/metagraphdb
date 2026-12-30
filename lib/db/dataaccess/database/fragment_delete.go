@@ -11,6 +11,14 @@ import (
 var ErrFragmentOwnerInCascade = errors.New("cascade reaches the root fragment owner")
 
 type deletionContextKey struct{}
+type deletionCheckKey struct{}
+
+// WithDeletionCheck installs a transaction-local check for one delete command.
+// It runs once for every explicit and implicit victim before its own removal.
+// A failed check aborts the entire storage request, including earlier victims.
+func WithDeletionCheck(ctx context.Context, check func(graphid.GraphID) error) context.Context {
+	return context.WithValue(ctx, deletionCheckKey{}, check)
+}
 
 type deletionScope struct {
 	owner   graphid.GraphID
@@ -43,6 +51,11 @@ func visitDeletion(ctx context.Context, id graphid.GraphID) (bool, error) {
 	}
 	if scope.visited[id] {
 		return false, nil
+	}
+	if check, ok := ctx.Value(deletionCheckKey{}).(func(graphid.GraphID) error); ok {
+		if err := check(id); err != nil {
+			return false, err
+		}
 	}
 	scope.visited[id] = true
 	return true, nil

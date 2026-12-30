@@ -18,6 +18,8 @@ const (
 // An empty role keeps the standalone storage path. Epoch is operator-managed,
 // not a lease. Promotion requires fencing the former master first.
 type ReplicationConfig struct {
+	AttributeDeltas   bool   `mapstructure:"attribute_deltas"`
+	StatusSocket      string `mapstructure:"status_socket"`
 	Mode              string `mapstructure:"mode"`
 	Role              string `mapstructure:"role"`
 	ClusterID         string `mapstructure:"cluster_id"`
@@ -33,10 +35,11 @@ type ReplicationConfig struct {
 }
 
 func setReplicationDefaults() {
-	for _, key := range []string{"mode", "role", "cluster_id", "instance_id", "master_address", "ca_file", "cert_file", "key_file"} {
+	for _, key := range []string{"status_socket", "mode", "role", "cluster_id", "instance_id", "master_address", "ca_file", "cert_file", "key_file"} {
 		viper.SetDefault("replication."+key, "")
 	}
 	viper.SetDefault("replication.listen", ":9001")
+	viper.SetDefault("replication.attribute_deltas", false)
 	viper.SetDefault("replication.epoch", 1)
 	viper.SetDefault("replication.promote_from_epoch", 0)
 	viper.SetDefault("replication.log_retention_bytes", int64(1<<30))
@@ -49,7 +52,7 @@ func (r ReplicationConfig) Validate(s SystemConfig) error {
 		return errors.New("only asynchronous replication is supported (mode: async)")
 	}
 	if r.Role == "" {
-		if r.Mode != "" || r.ClusterID != "" || r.InstanceID != "" || r.PromoteFromEpoch != 0 || r.MasterAddress != "" {
+		if r.AttributeDeltas || r.StatusSocket != "" || r.Mode != "" || r.ClusterID != "" || r.InstanceID != "" || r.PromoteFromEpoch != 0 || r.MasterAddress != "" {
 			return errors.New("replication.role is required for a configured cluster")
 		}
 		return nil
@@ -57,7 +60,7 @@ func (r ReplicationConfig) Validate(s SystemConfig) error {
 	if r.Role != Master && r.Role != Slave {
 		return errors.New("replication.role must be master or slave")
 	}
-	if s.ClearOnStart || s.MachineID < 1 || s.MachineID > 254 {
+	if s.ClearOnStart || s.ValidateMachineID() != nil {
 		return errors.New("replication requires clear_on_start=false and machine_id 1..254")
 	}
 	if !replicationName.MatchString(r.ClusterID) || !replicationName.MatchString(r.InstanceID) || r.Epoch == 0 || r.LogRetentionBytes <= 0 {

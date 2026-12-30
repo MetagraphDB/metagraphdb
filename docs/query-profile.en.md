@@ -111,7 +111,8 @@ GROUP BY city
 
 | Operation | What `rows` counts |
 |---|---|
-| `Query` | Final result rows before profiling wraps the response |
+| `Query` | Final result rows before profiling wraps the response. Work and elapsed time include preparation |
+| `Prepare` | Opening the snapshot and preparing the visible graph inside the executor. No output rows |
 | `Source` | Rows emitted by sources, including nested sources |
 | `Match` | Traversal matches |
 | `Filter` | Successful checks. Compare with `calls` to estimate the fraction that passed |

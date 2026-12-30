@@ -956,7 +956,7 @@ func (m *MetagraphDb) Attribute_Delete(entity entities.MetaEntity, attrName enti
 					return err
 				}
 			case graphid.ENTITY_TYPE_EDGE:
-				err := m.EdgeRepo.Set(entity.(*entities.Edge))
+				err := m.EdgeRepo.SetAttributeHead(entity.GraphId(), entity.GetFirstAttributeId())
 				if err != nil {
 					return err
 				}
@@ -983,7 +983,7 @@ func (m *MetagraphDb) Attribute_DeleteAll(entity entities.MetaEntity, ctx contex
 			case *entities.Node:
 				return w.NodeRepo.Set(ent)
 			case *entities.Edge:
-				return w.EdgeRepo.Set(ent)
+				return w.EdgeRepo.SetAttributeHead(ent.GraphId(), ent.GetFirstAttributeId())
 			}
 			return repo.ErrInvalidData
 		})

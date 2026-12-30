@@ -279,7 +279,7 @@ function sceneSVG(visible = [...positions.values()], links = graph.scene.links) 
       const ink = active ? paint.accent : part ? paint.part : paint.edge;
       const marker = active ? "active" : "arrow";
       const attrs = `data-id="${esc(e.id)}"`;
-      const tip = part === "in" && !boxes.get(e.id)?.expanded ? "" : `marker-end="url(#${marker})"`;
+      const tip = e.unknownDirection || (part === "in" && !boxes.get(e.id)?.expanded) ? "" : `marker-end="url(#${marker})"`;
       lines += `<g ${attrs}><title>${esc(title(e))}</title><path d="${p.d}" stroke="transparent" stroke-width="18" fill="none"/><path d="${p.d}" stroke="${ink}" stroke-width="${active ? 4 : part ? 3 : 2.4}" fill="none" ${tip}/></g>`;
       if (part) return;
       const name = label(e),

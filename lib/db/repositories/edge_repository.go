@@ -170,3 +170,24 @@ func (er *EdgeRepository) Close() error {
 	}
 	return nil
 }
+
+// SetAttributeHead changes only the primary record. Rewriting both adjacency
+// entries here would take endpoint locks even for a property-only update.
+// Fetch the bound record so a stale caller cannot overwrite a rewire.
+func (er *EdgeRepository) SetAttributeHead(id, head graphid.GraphID) error {
+	if db := er.edgeStore.DirectDB(); db != nil {
+		return db.WithView(context.Background(), true, func(v *storage.PebbleView) error {
+			return NewPebbleEdgeRepo(v).SetAttributeHead(id, head)
+		})
+	}
+	edge, err := er.GetByID(id)
+	if err != nil {
+		return err
+	}
+	edge.SetFirstAttributeId(head)
+	r, err := edge.ToRecord()
+	if err != nil {
+		return err
+	}
+	return er.edgeStore.Put(*r)
+}

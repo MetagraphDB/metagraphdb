@@ -7,6 +7,7 @@ import (
 
 type MetaDBService struct {
 	pb.UnimplementedMetagraphDBServer
+	points pointReads
 	access *accessController
 	Mdb    *db.MetagraphDb
 }

@@ -2,7 +2,6 @@ package storage
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -26,6 +25,11 @@ func waitUntil(t *testing.T, ready func() bool) {
 // Stop a single commit, line up a group behind it, then stall the group's
 // first WAL sync. The raw engine sees the group before our readers may.
 func TestGroupCommitVisibility(t *testing.T) {
+	t.Run("combined", func(t *testing.T) { testGroupCommitVisibility(t, 1) })
+	t.Run("independent", func(t *testing.T) { testGroupCommitVisibility(t, 1024) })
+}
+
+func testGroupCommitVisibility(t *testing.T, size int) {
 	const n = 10
 	var armed atomic.Bool
 	var calls atomic.Int32
@@ -57,7 +61,7 @@ func TestGroupCommitVisibility(t *testing.T) {
 	done := make(chan error, n+1)
 	write := func(id uint64) {
 		done <- db.WithView(ctx, true, func(v *PebbleView) error {
-			return NewPebbleStore(v, PebbleNodes).Put(*NewRecord(id, []byte{1}))
+			return NewPebbleStore(v, PebbleNodes).Put(*NewRecord(id, make([]byte, size)))
 		})
 	}
 	go write(1)
@@ -65,30 +69,28 @@ func TestGroupCommitVisibility(t *testing.T) {
 	for i := range n {
 		go write(uint64(2 + i))
 	}
-	between := make(chan int, 1)
-	go func() {
+	check := func(want int) {
+		t.Helper()
 		err := db.WithView(ctx, false, func(v *PebbleView) error {
 			ids, err := NewPebbleStore(v, PebbleNodes).recordIDs()
-			if err == nil {
-				between <- len(ids)
+			if len(ids) != want || (want == 1 && ids[0] != 1) {
+				t.Fatalf("durable records %v, want %d", ids, want)
 			}
 			return err
 		})
 		if err != nil {
-			between <- -1
+			t.Fatal(err)
 		}
-	}()
+	}
 	waitUntil(t, func() bool {
 		db.publication.Lock()
 		defer db.publication.Unlock()
-		return db.commitQueue.Len() == n && db.readersWaiting == 1
+		return db.commitQueue.Len() == n
 	})
+	check(0)
 	openFirst()
 	if err := <-done; err != nil {
 		t.Fatal(err)
-	}
-	if seen := <-between; seen != 1 {
-		t.Fatalf("reader between groups saw %d records", seen)
 	}
 	waitUntil(t, func() bool {
 		if calls.Load() != 2 {
@@ -110,19 +112,20 @@ func TestGroupCommitVisibility(t *testing.T) {
 	if len(done) != 0 {
 		t.Fatal("commit acknowledged before sync")
 	}
-	wait, stop := context.WithTimeout(ctx, 25*time.Millisecond)
-	defer stop()
-	err = db.WithView(wait, false, func(*PebbleView) error { t.Fatal("opened unsynced snapshot"); return nil })
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatal(err)
-	}
+	// The first group's ACK is visible. The next group is already in
+	// Pebble's memtable, but even fresh reads must exclude all of it.
+	check(1)
 	openGroup()
 	for range n {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
+		check(n + 1)
 	}
 	armed.Store(false)
+	if size == 1 && calls.Load() != 2 {
+		t.Fatalf("expected one combined sync after the first commit, got %d", calls.Load())
+	}
 	if calls.Load() >= n+1 {
 		t.Fatalf("no grouped syncs: %d", calls.Load())
 	}

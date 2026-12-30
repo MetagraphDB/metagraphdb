@@ -47,6 +47,7 @@ func (p Position) Token() string {
 }
 
 type replicaState struct {
+	Indexed bool `json:",omitempty"`
 	Position
 	Role  string
 	Ready bool
@@ -55,21 +56,31 @@ type replicaState struct {
 }
 
 type Replication struct {
-	db        *PebbleDB
-	role      string
-	retention int64
-	state     atomic.Pointer[replicaState]
-	mu        sync.Mutex
-	changed   chan struct{}
-	apply     sync.Mutex
-	writes    chan *pendingWrite
-	stopped   chan struct{}
+	db              *PebbleDB
+	role            string
+	retention       int64
+	attributeDeltas bool
+	state           atomic.Pointer[replicaState]
+	mu              sync.Mutex
+	changed         chan struct{}
+	apply           sync.Mutex
+	writes          chan *pendingWrite
+	stopped         chan struct{}
 }
 
 func (db *PebbleDB) Replication() *Replication { return db.replication }
 func (r *Replication) Role() string            { return r.role }
 func (r *Replication) Position() Position      { return r.state.Load().Position }
 func (r *Replication) Ready() bool             { return r.state.Load().Ready }
+
+// UsesPropertyIndexes also guards followers requesting a historical window.
+func (r *Replication) UsesPropertyIndexes() bool { return r.state.Load().Indexed }
+
+// Status returns a consistent pair from one durable publication.
+func (r *Replication) Status() (Position, bool) {
+	s := r.state.Load()
+	return s.Position, s.Ready
+}
 
 func readReplicaState(db pebble.Reader) (replicaState, error) {
 	var s replicaState
@@ -109,16 +120,25 @@ func checkReplicationMode(h *pebble.DB, opts PebbleOptions, marker string, clear
 	if cfg.Role == "" {
 		return "", errors.New("replicated directory requires replication configuration")
 	}
-	return marker + replicatedLayout, nil
+	return marker + replicatedLayout(cfg), nil
 }
 
 // Older standalone binaries must reject directories that now contain a
 // journal. Change the marker atomically with the first replication state.
-const replicatedLayout = "/replication-v1"
+func replicatedLayout(cfg config.ReplicationConfig) string {
+	if cfg.AttributeDeltas {
+		return "/replication-v2"
+	}
+	return "/replication-v1"
+}
 
-func (db *PebbleDB) openReplication(opts PebbleOptions, marker string) error {
+func (db *PebbleDB) openReplication(opts PebbleOptions, marker string, indexed bool) error {
 	cfg := opts.Replication
-	format := fmt.Sprintf("v1/%s/%d", marker, opts.MachineID)
+	version := "v1"
+	if cfg.AttributeDeltas {
+		version = "v2"
+	}
+	format := fmt.Sprintf("%s/%s/%d", version, marker, opts.MachineID)
 	s, err := readReplicaState(db.handle)
 	fresh := errors.Is(err, pebble.ErrNotFound)
 	if err != nil && !fresh {
@@ -181,7 +201,13 @@ func (db *PebbleDB) openReplication(opts PebbleOptions, marker string) error {
 	}
 	b := db.handle.NewBatch()
 	defer b.Close()
-	if err := b.Set(layoutKey, []byte(marker+replicatedLayout), nil); err != nil {
+	disk := marker + replicatedLayout(cfg)
+	db.indexedLayout = disk + indexLayoutSuffix
+	s.Indexed = s.Indexed || indexed
+	if s.Indexed {
+		disk = db.indexedLayout
+	}
+	if err := b.Set(layoutKey, []byte(disk), nil); err != nil {
 		return err
 	}
 	if err := s.save(b); err != nil {
@@ -190,7 +216,14 @@ func (db *PebbleDB) openReplication(opts PebbleOptions, marker string) error {
 	if err := b.Commit(pebble.Sync); err != nil {
 		return err
 	}
-	r := &Replication{db: db, role: s.Role, retention: cfg.LogRetentionBytes, changed: make(chan struct{})}
+	// Opening or promoting changes the durable cursor before any clients
+	// are admitted. Include it even in the first export at LSN zero.
+	old := db.published
+	db.published = pinSnapshot(db.handle)
+	if err := old.release(); err != nil {
+		return err
+	}
+	r := &Replication{db: db, role: s.Role, retention: cfg.LogRetentionBytes, attributeDeltas: cfg.AttributeDeltas, changed: make(chan struct{})}
 	r.state.Store(&s)
 	db.replication = r
 	if s.Role == config.Master {

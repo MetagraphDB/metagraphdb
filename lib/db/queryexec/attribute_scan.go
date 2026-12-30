@@ -62,3 +62,38 @@ func (e *execution) scanAttributes(source *query.Expr, filter query.AttributeSca
 		return yield(row)
 	}))
 }
+
+// Match on the snapshot's readiness marker. A security projection can hide
+// both objects and fields, so never substitute the physical index there.
+func (e *execution) indexedRows(plan *query.Plan, yield func(bindings) error) (bool, error) {
+	if !e.readOnly || e.view != nil {
+		return false, nil
+	}
+	filter, ok := plan.IndexEquality()
+	if !ok {
+		return false, nil
+	}
+	ix, err := e.loadIndexes()
+	if err != nil {
+		return true, err
+	}
+	p := indexedProperty{graphid.ENTITY_TYPE_NODE, filter.Name}
+	if plan.Source().Kind() == query.OP_SCAN_EDGES {
+		p.Kind = graphid.ENTITY_TYPE_EDGE
+	}
+	rhs := scalarCell(filter.Value)
+	if !ix.has(p) || rhs.Null {
+		return false, nil
+	}
+	if e.profile != nil {
+		defer e.measure(profileSource)()
+		yield = e.countOutput(profileSource, yield)
+	}
+	return true, e.indexCandidates(p, rhs, func(id gid) error {
+		row := bindings{writeBinding(id)}
+		if pass, err := e.accepts(plan.BeforeMatch(), row, nil); err != nil || !pass {
+			return err
+		}
+		return yield(row)
+	})
+}

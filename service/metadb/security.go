@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"strings"
-	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -20,10 +19,31 @@ import (
 	"metagraph-db/service/metadb/pb"
 )
 
+// A one-token gate keeps requests and rule publication mutually exclusive.
+// Waiting for admission must end when the request expires, even if the
+// current owner is still committing a write.
+type accessGate chan struct{}
+
+func (g accessGate) LockContext(ctx context.Context) error {
+	select {
+	case g <- struct{}{}:
+		// If admission raced cancellation, hand the token back.
+		if err := ctx.Err(); err != nil {
+			g.Unlock()
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g accessGate) Unlock() { <-g }
+
 // Serialize protected requests with policy publication. A revoke cannot
 // complete between the final authorization decision and the storage commit.
 type accessController struct {
-	mu        sync.Mutex
+	mu        accessGate
 	files     *security.Files
 	fileAdmin *security.User
 	invalid   bool
@@ -36,7 +56,7 @@ func NewService(ctx context.Context, m *db.MetagraphDb) (*MetaDBService, error) 
 	if cfg == nil {
 		return svc, nil
 	}
-	a := &accessController{}
+	a := &accessController{mu: make(accessGate, 1)}
 	svc.access = a
 	if cfg.Identities.Mode == "file" {
 		var err error
@@ -79,7 +99,7 @@ func NewService(ctx context.Context, m *db.MetagraphDb) (*MetaDBService, error) 
 
 func (a *accessController) reload(cfg config.SecurityConfig) error {
 	f, err := security.LoadWithAdmin(cfg, a.fileAdmin)
-	a.mu.Lock()
+	a.mu <- struct{}{}
 	defer a.mu.Unlock()
 	a.invalid = err != nil
 	if err == nil && (a.files == nil || a.files.Revision != f.Revision) {
@@ -184,11 +204,10 @@ func (m *MetaDBService) Query(ctx context.Context, r *pb.QueryRequest) (res *pb.
 	}
 	ctx, cancel := context.WithTimeout(ctx, m.queryLimits().Timeout())
 	defer cancel()
-	m.access.mu.Lock()
-	defer m.access.mu.Unlock()
-	if err = ctx.Err(); err != nil {
+	if err := m.access.mu.LockContext(ctx); err != nil {
 		return nil, status.FromContextError(err).Err()
 	}
+	defer m.access.mu.Unlock()
 	s, err := m.authorize(ctx)
 	if err != nil {
 		return nil, err

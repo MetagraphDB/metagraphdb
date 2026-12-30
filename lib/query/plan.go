@@ -273,7 +273,7 @@ func (p *Plan) describe(logical, orderedKeys bool) string {
 		}
 	}
 	if p.distinct {
-		if logical || !p.match.Distinct {
+		if logical || p.DistinctRows() {
 			result = "Distinct <- " + result
 		} else if p.NeedsTargetDistinct() {
 			result += " <- DistinctTargets"
@@ -354,7 +354,12 @@ func (p *Plan) describe(logical, orderedKeys bool) string {
 	source := input.describe(logical)
 	if ordered {
 		source = "OrderedEntityScan(" + sourceBindingName(input.kind)
-		if after != nil {
+		if p.order[0].Descending {
+			source += ", DESC"
+			if after != nil {
+				source += ", before " + after.describe(false)
+			}
+		} else if after != nil {
 			source += ", after " + after.describe(false)
 		}
 		source += ")"

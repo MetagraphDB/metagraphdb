@@ -53,7 +53,7 @@ func (c *Cell) payloadBytes() int {
 	for i := range c.List {
 		n += 4 + c.List[i].payloadBytes()
 		if p := c.List[i].Path; p != nil {
-			n += 10 * (len(p.Nodes) + len(p.Edges))
+			n += p.minBytes()
 		}
 	}
 	if c.Entity != nil {

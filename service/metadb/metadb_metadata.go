@@ -19,15 +19,17 @@ func (m *MetaDBService) Metadata(ctx context.Context, _ *pb.NoOp) (*pb.MetadataR
 		if m.access == nil {
 			return nil, status.Error(codes.Unavailable, "security not initialized")
 		}
-		m.access.mu.Lock()
+		if err := m.access.mu.LockContext(ctx); err != nil {
+			return nil, status.FromContextError(err).Err()
+		}
 		defer m.access.mu.Unlock()
 		if _, err := m.authorize(ctx); err != nil {
 			return nil, err
 		}
 	}
 	if r := m.Mdb.Replication(); r != nil {
-		p := r.Position()
-		_ = grpc.SetTrailer(ctx, metadata.Pairs("metagraph-role", r.Role(), "metagraph-position", p.Token(), "metagraph-ready", strconv.FormatBool(r.Ready()), "metagraph-epoch", strconv.FormatUint(p.Epoch, 10)))
+		p, ready := r.Status()
+		_ = grpc.SetTrailer(ctx, metadata.Pairs("metagraph-role", r.Role(), "metagraph-position", p.Token(), "metagraph-ready", strconv.FormatBool(ready), "metagraph-epoch", strconv.FormatUint(p.Epoch, 10)))
 	}
 	limits := m.queryLimits()
 	return &pb.MetadataResponse{

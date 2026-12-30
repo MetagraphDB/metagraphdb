@@ -96,7 +96,7 @@ First identify the active `QueryResponse.result` variant. `EXPLAIN` returns `exp
 
 - `QueryValue.list.values` holds a list. Each element is itself a `QueryValue`. To read lists, regenerate client types from the [v2 schema](../service/metadb/pb/metadb.proto).
 - `QueryValue` stores an integer in `integer`. The input parameter field is `integerValue`. `{"null":true}` represents an empty cell. Check the `oneof` variant to distinguish an empty cell from `0` or `false`.
-- For a scalar GraphID, the response contains `graphId` or `graphIdText`. IDs in objects and paths always use text. A `path` stores `nodeIds` and `edgeIds` in traversal order.
+- For a scalar GraphID, the response contains `graphId` or `graphIdText`. IDs in objects and paths always use text. A `path` stores `nodeIds` and `edgeIds` in traversal order. For each edge, `directions` records the step relative to the stored orientation. `FORWARD` goes from source to target, `REVERSE` from target to source. `UNKNOWN` or a missing array from a legacy server leaves the direction unspecified.
 - A `node` or `edge` stores its properties in `properties.values`. `fragmentId` identifies the fragment it owns. `memberOfId` identifies the specific direct membership in the current match. An edge also has `fromId` and `toId`.
 - A `fragment` has an `ownerId`. Depending on the pattern, `depth`, `parentId` and `matchedMemberId` may also be available. The full query `FROM METAGRAPH AS x RETURN x` returns direct member IDs in `memberIds` and sets the `rows.completeMetagraph` flag. For general membership queries, use [MATCH MEMBER](fragments.en.md#direct-membership).
 

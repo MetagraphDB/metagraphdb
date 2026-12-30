@@ -56,3 +56,24 @@ func TestCheckedArithmetic(t *testing.T) {
 		}
 	}
 }
+
+func TestRoundBinaryFloat(t *testing.T) {
+	for _, d := range []int{0, 1, 2, 15, 308} {
+		scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(d)), nil)
+		for _, x := range []float64{0, math.SmallestNonzeroFloat64, 1.005, 2.675, 2.625, math.Nextafter(2.625, 0), math.Nextafter(2.625, 3), 2.5, math.MaxFloat64} {
+			r := new(big.Rat).SetFloat64(x)
+			q, rem := new(big.Int), new(big.Int)
+			q.QuoRem(new(big.Int).Mul(r.Num(), scale), r.Denom(), rem)
+			if rem.Lsh(rem, 1).Cmp(r.Denom()) >= 0 {
+				q.Add(q, big.NewInt(1))
+			}
+			abs, _ := new(big.Rat).SetFrac(q, scale).Float64()
+			for _, sign := range []float64{1, -1} {
+				got, err := floatArithmetic("ROUND", sign*x, 0, d)
+				if err != nil || math.Float64bits(got) != math.Float64bits(sign*abs) {
+					t.Errorf("ROUND(%v,%d)=%v,%v want %v", sign*x, d, got, err, sign*abs)
+				}
+			}
+		}
+	}
+}

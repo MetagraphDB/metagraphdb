@@ -1,8 +1,9 @@
 package queryexec
 
 import (
-	"slices"
+	"maps"
 
+	"metagraph-db/lib/db/dataaccess/database"
 	"metagraph-db/lib/db/graphid"
 	"metagraph-db/lib/query"
 	sec "metagraph-db/lib/security"
@@ -20,6 +21,11 @@ func (e *execution) startGuard() error {
 	if s == nil {
 		return nil
 	}
+	// Each retry must start with the caller's unchanged permissions.
+	// Clone ownership data lazily, only when this attempt mutates it.
+	attempt := *s
+	s = &attempt
+	e.ctx = sec.WithSession(e.ctx, s)
 	v, err := newVisibility(e.db, s)
 	if err != nil {
 		return err
@@ -60,12 +66,23 @@ func (e *execution) check(id gid, action, field string) bool {
 	return g.s.Allows(t, action, field)
 }
 
+func (g *writeGuard) mutableCatalog() *sec.Catalog {
+	if !g.dirty {
+		c := *g.s.Catalog
+		c.Owners = maps.Clone(c.Owners)
+		c.Exposures = maps.Clone(c.Exposures)
+		g.s.Catalog = &c
+		g.dirty = true
+	}
+	return g.s.Catalog
+}
+
 func (e *execution) created(id gid) error {
 	if e.guard == nil || id.EntityType == graphid.ENTITY_TYPE_FRAGMENT {
 		return nil
 	}
 	g := e.guard
-	g.s.Catalog.Owners[id.Marshall()] = g.s.Domain
+	g.mutableCatalog().Owners[id.Marshall()] = g.s.Domain
 	g.created[id] = true
 	g.dirty = true
 	return nil
@@ -128,6 +145,8 @@ func (e *execution) guardStep(step query.WriteStep, resolve func(query.EntityRef
 						if !e.check(id, "unexpose", "") {
 							return sec.Denied
 						}
+						c = e.guard.mutableCatalog()
+						c.Exposures[id.Marshall()] = maps.Clone(c.Exposures[id.Marshall()])
 						delete(c.Exposures[id.Marshall()], d)
 						e.guard.dirty = true
 					}
@@ -150,7 +169,7 @@ func (e *execution) guardStep(step query.WriteStep, resolve func(query.EntityRef
 			e.guard.initial[id] = append(e.guard.initial[id], step.Attribute)
 			return nil
 		}
-		ok = e.guard.s.Allows(t, "update_field", step.Attribute) && e.check(id, "read_field", step.Attribute)
+		ok = e.guard.s.CanUpdateField(t, step.Attribute) && e.check(id, "read", "")
 	case query.WRITE_DELETE:
 		id := resolve(step.Target)
 		action := "delete"
@@ -178,72 +197,70 @@ func (e *execution) guardStep(step query.WriteStep, resolve func(query.EntityRef
 	return nil
 }
 
-// Check implicit deletions against the original graph. Losing even one
-// protected relation aborts the entire write before the batch can publish.
-func (e *execution) guardDelete(id gid, cascade bool) error {
-	if e.guard == nil {
-		return e.deleteEntity(id, cascade)
+// Authorize each actual deletion in the storage traversal, before its links
+// disappear. Entity removal drops all reverse memberships. Fragment removal
+// also drops members that survive, including when CASCADE is absent.
+func (e *execution) checkDeletion(id gid) error {
+	if err := e.charge(); err != nil {
+		return err
 	}
-	type check struct {
-		allowed bool
-		visible bool
-		members []gid
-		exclude bool
-	}
-	before := map[gid]check{}
-	for _, kind := range []graphid.EntityType{graphid.ENTITY_TYPE_NODE, graphid.ENTITY_TYPE_EDGE, graphid.ENTITY_TYPE_FRAGMENT} {
-		err := e.db.VisitQueryEntities(kind, func(x gid) error {
+	if id.EntityType == graphid.ENTITY_TYPE_FRAGMENT {
+		if !e.check(id, "alter_structure", "") {
+			return sec.Denied
+		}
+		exclude := e.check(id, "exclude", "")
+		return e.db.FragmentRepo.VisitMembers(id, func(member gid) error {
 			if err := e.charge(); err != nil {
 				return err
 			}
-			item := check{}
-			if kind == graphid.ENTITY_TYPE_FRAGMENT {
-				item.allowed = e.check(x, "alter_structure", "")
-				item.exclude = e.check(x, "exclude", "")
-				if err := e.db.FragmentRepo.VisitMembers(x, func(m gid) error { item.members = append(item.members, m); return e.charge() }); err != nil {
-					return err
-				}
-			} else {
-				item.visible = e.check(x, "read", "")
-				item.allowed = e.check(x, "delete", "")
+			if !exclude || !e.check(member, "read", "") {
+				return sec.Denied
 			}
-			before[x] = item
 			return nil
 		})
-		if err != nil {
-			return err
-		}
 	}
-	if err := e.deleteEntity(id, cascade); err != nil {
+	if !e.check(id, "delete", "") {
 		return sec.Denied
 	}
-	c := e.guard.s.Catalog
-	for x, item := range before {
-		if err := e.requireWriteEntity(x); err != nil {
-			if len(item.members) > 0 && !item.exclude {
-				return sec.Denied
-			}
-			for _, member := range item.members {
-				if _, ok := before[member]; !ok || !before[member].visible {
-					return sec.Denied
-				}
-			}
-			if !item.allowed {
-				return sec.Denied
-			}
-			delete(c.Owners, x.Marshall())
-			delete(c.Exposures, x.Marshall())
-			delete(e.guard.created, x)
-			e.guard.dirty = true
-		} else if !item.exclude && len(item.members) > 0 {
-			var after []gid
-			if err := e.db.FragmentRepo.VisitMembers(x, func(m gid) error { after = append(after, m); return nil }); err != nil {
-				return err
-			}
-			if !slices.Equal(item.members, after) {
-				return sec.Denied
-			}
+	return e.db.FragmentRepo.VisitContainingFragments(id, func(fragment gid) error {
+		if err := e.charge(); err != nil {
+			return err
 		}
+		if !e.check(fragment, "exclude", "") {
+			return sec.Denied
+		}
+		return nil
+	})
+}
+
+func (e *execution) guardDelete(id gid, cascade bool) error {
+	if e.guard == nil {
+		ctx := e.ctx
+		if e.indexes != nil {
+			ctx = database.WithDeletionCheck(ctx, func(victim gid) error { e.markChanged(victim); return nil })
+		}
+		return e.deleteEntity(ctx, id, cascade)
+	}
+	var removed []gid
+	ctx := database.WithDeletionCheck(e.ctx, func(victim gid) error {
+		if err := e.checkDeletion(victim); err != nil {
+			return err
+		}
+		e.markChanged(victim)
+		removed = append(removed, victim)
+		return nil
+	})
+	// A cascade reaches its root owner only through a checked fragment
+	// or edge. Inaccessible dependencies already stopped it with Denied.
+	if err := e.deleteEntity(ctx, id, cascade); err != nil {
+		return err
+	}
+	c := e.guard.mutableCatalog()
+	for _, x := range removed {
+		delete(c.Owners, x.Marshall())
+		delete(c.Exposures, x.Marshall())
+		delete(e.guard.created, x)
+		e.guard.dirty = true
 	}
 	return nil
 }

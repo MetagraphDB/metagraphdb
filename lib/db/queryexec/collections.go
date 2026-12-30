@@ -22,7 +22,7 @@ func (e *execution) collection(expr *query.Expr, binding bindings) (value, error
 		}
 		size := 4 + c.payloadBytes()
 		if c.Path != nil {
-			size += 10 * (len(c.Path.Nodes) + len(c.Path.Edges))
+			size += c.Path.minBytes()
 		}
 		if out.Properties != nil {
 			size += len(keys[i])

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -66,6 +67,9 @@ func (e *execution) compute(expr *query.Expr, row bindings) (value, error) {
 			return value{}, err
 		}
 		if op == "NULLIF" {
+			if err := scalarOperands(op, left.Cell, right.Cell); err != nil {
+				return value{}, err
+			}
 			if !right.Null && left.Type == right.Type && compareSortCells(left.Cell, right.Cell) == 0 {
 				return null, nil
 			}
@@ -253,11 +257,20 @@ func floatArithmetic(op string, x, y float64, digits int) (float64, error) {
 	case "NEGATE":
 		x = -x
 	case "ROUND":
-		scale := math.Pow10(digits)
-		// If scaling overflows, the mantissa is already coarser than one
-		// unit at the requested precision.
-		if scaled := x * scale; !math.IsInf(scaled, 0) {
-			x = math.Round(scaled) / scale
+		if digits == 0 {
+			x = math.Round(x)
+		} else if x != math.Trunc(x) {
+			// Scaling a Float64 can fabricate an exact half (2.675 * 100).
+			// Round the exact binary input, then convert only the final result.
+			r := new(big.Rat).SetFloat64(x)
+			if r == nil {
+				return 0, calculationError(op, "нечисловое значение Float64")
+			}
+			rounded, err := strconv.ParseFloat(r.FloatString(digits), 64)
+			if err != nil {
+				return 0, calculationError(op, "переполнение Float64")
+			}
+			x = math.Copysign(rounded, x)
 		}
 	case "+":
 		x += y

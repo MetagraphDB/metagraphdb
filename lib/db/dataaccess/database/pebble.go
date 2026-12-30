@@ -16,6 +16,9 @@ import (
 )
 
 func NewMetagraphDB(conf *config.Config) (*MetagraphDb, error) {
+	if err := conf.System.ValidateMachineID(); err != nil {
+		return nil, err
+	}
 	if conf.System.PebbleDir == "" {
 		return nil, fmt.Errorf("pebble_dirpath is required")
 	}
@@ -38,9 +41,6 @@ func NewMetagraphDB(conf *config.Config) (*MetagraphDb, error) {
 		AttributeRecordMaxBytes: conf.Query.Effective().AttributeRecordMaxBytes,
 	}
 	if conf.System.PebbleEntityIDKeys {
-		if conf.System.MachineID <= 0 || conf.System.MachineID >= int(graphid.MaxMachineID) {
-			return nil, fmt.Errorf("invalid machine_id for Pebble entity_id keys: %d", conf.System.MachineID)
-		}
 		options.EntityKeyMachineID = uint8(conf.System.MachineID)
 	}
 	engine, err := storage.OpenPebbleWithOptions(conf.System.PebbleDir, conf.System.PebbleLayout, conf.System.ClearOnStart, options)
@@ -101,6 +101,12 @@ func (db *MetagraphDb) HasOrderedEntityKeys() bool {
 // VisitQueryEntitiesAfter streams records strictly after a local GraphID on an
 // entity_id-keyed database. An undefined bound starts the namespace scan.
 func (db *MetagraphDb) VisitQueryEntitiesAfter(kind graphid.EntityType, after graphid.GraphID, visit func(id, attributeHead graphid.GraphID) error) (err error) {
+	return db.VisitQueryEntityRange(kind, after, false, visit)
+}
+
+// VisitQueryEntityRange scans in physical order, optionally backwards from
+// an exclusive upper bound on an entity_id-keyed namespace.
+func (db *MetagraphDb) VisitQueryEntityRange(kind graphid.EntityType, bound graphid.GraphID, reverse bool, visit func(id, attributeHead graphid.GraphID) error) (err error) {
 	var space byte
 	switch kind {
 	case graphid.ENTITY_TYPE_NODE:
@@ -118,11 +124,13 @@ func (db *MetagraphDb) VisitQueryEntitiesAfter(kind graphid.EntityType, after gr
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	first := iter.Next
-	if !after.Undefined() {
-		first = func() (*storage.StoreEntry, error) { return iter.SeekAfterEntity(after.Marshall()) }
+	var item storage.StoreEntry
+	var cursor uint64
+	if !bound.Undefined() {
+		cursor = bound.Marshall()
 	}
-	for item, err := first(); ; item, err = iter.Next() {
+	for {
+		err := iter.ReadEntity(&item, reverse, cursor)
 		if errors.Is(err, storage.ErrStopIteration) {
 			return nil
 		}
@@ -336,4 +344,9 @@ func (db *MetagraphDb) WithProjection(ctx context.Context, run func(*MetagraphDb
 		request.writing = true
 		return run(request)
 	})
+}
+
+// PropertyIndexStore uses the very same snapshot or indexed batch as the graph.
+func (db *MetagraphDb) PropertyIndexStore() *storage.PebbleStore {
+	return storage.NewPebbleStore(db.pebbleView, storage.PebbleMetadata)
 }

@@ -26,7 +26,7 @@ node --test cmd/workspace/*.test.js
 1. Restore a backup to a separate data directory, enable TLS and test sign-in. Verify the existing nodes, edges and definitions in `public`.
 2. Check current roles and the output of `EXPLAIN ACCESS` against actual owner policies. Run the applicable cases in the matrix on customer data.
 3. Test file replacement on a running server, disabling users and access on the primary after replica promotion.
-4. Measure latency and memory use on the target graph. The server serializes protected calls. Before executing a read plan, it scans the database to build a temporary visible subgraph. Even a point lookup incurs this cost. Changes to owners and exposures rewrite the entire security catalog document. Run a load test in addition to the 100-node microbenchmark.
+4. Measure latency and memory use on the target graph. The server serializes protected calls. For simple lookups of one node or edge by ID returning the ID and named properties, the server checks only that object, its fields and edge endpoint visibility. Other reads, including traversals and complex expressions, still scan the database to build a temporary visible subgraph. Cancellation interrupts admission waits in Query and Metadata. Changes to owners and exposures rewrite the entire security catalog document. Run a load test in addition to the 100-node microbenchmark.
 
 ## Acceptance matrix
 

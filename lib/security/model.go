@@ -238,6 +238,12 @@ func (s *Session) Allows(t Target, action, field string) bool {
 	return s.Check(t, action, field)
 }
 
+// CanUpdateField covers modifications on existing entities. Creation
+// authorizes initial values separately, after type assignment.
+func (s *Session) CanUpdateField(t Target, field string) bool {
+	return s.Allows(t, "read", "") && s.Allows(t, "read_field", field) && s.Allows(t, "update_field", field)
+}
+
 func (s *Session) Can(resource, name, action string) bool {
 	return s.Check(Target{Resource: Resource{Resource: resource, Name: name}}, action, "")
 }
