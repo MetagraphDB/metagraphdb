@@ -38,7 +38,7 @@ const english = {
   "Коллекции и подзапросы": "Collections and subqueries",
   "Типы заказов · открыть в редакторе": "Order types · open in editor",
   "Запись · открыть в редакторе": "Writes · open in editor",
-  "Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню.": "Run go run ./cmd/workspace to execute custom queries. This snapshot supports the examples in the menu.",
+  "Снимок содержит только сохранённые результаты. Для новых запросов откройте Workspace и подключитесь к серверу.": "This snapshot contains only saved results. To run new queries, open Workspace and connect to the server.",
   "Сначала подключитесь к MetagraphDB.": "Connect to MetagraphDB first.",
   " · Ниже показан предыдущий результат.": " · Previous result shown below.",
   "Авто": "Auto",

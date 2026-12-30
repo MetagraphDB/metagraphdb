@@ -86,7 +86,7 @@ RETURN HAS_FRAGMENT_CYCLE(f) AS cyclic, FRAGMENT_CYCLE(f) AS cycle
 
 **Ответ** — `cyclic = false, cycle = []`.
 
-На учебной базе создайте цикл, затем удалите добавленное включение.
+В отдельной базе с данными маршрута создайте цикл, затем удалите добавленное включение.
 
 ```text
 WRITE { ADD NODE('node-1:1') TO FRAGMENT('fragment-4:1'); }

@@ -124,7 +124,7 @@ In both variants, each entry in `values` is a scalar `QueryInputValue`, which ca
 
 This table supplies rows to [WRITE FOR](write.en.md#batch-writes). The number and order of cells in every row must match the [column schema](grpc.en.md#query-parameters). The expression `r.city` references the column named `city`. For `NULL`, pass the cell `{"null":true}`. The entire batch runs in one transaction.
 
-The next example **writes data**. Run it in a separate temporary database.
+The next example **writes data**. Run it in a separate database.
 
 ```json
 {

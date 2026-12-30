@@ -232,7 +232,7 @@ Subqueries share a snapshot, work budget and deadline. They inherit bindings fro
 
 An error in a subquery aborts the entire write. Subqueries are prohibited in the body of a function defined with `CREATE FUNCTION`.
 
-During a write, a subquery sees earlier changes in the same block. This example adds two nodes, so run it last in a separate practice database.
+During a write, a subquery sees earlier changes in the same block. This example adds two nodes, so run it last in a separate database.
 
 ```text
 WRITE {

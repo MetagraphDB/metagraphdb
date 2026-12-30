@@ -203,7 +203,7 @@ async function fetchRows(text, parameters = "") {
     if (!Object.hasOwn(offline, text))
       throw Error(
         tr(
-          "Для произвольных запросов запустите go run ./cmd/workspace. В этом файле доступны примеры из меню.",
+          "Снимок содержит только сохранённые результаты. Для новых запросов откройте Workspace и подключитесь к серверу.",
         ),
       );
     return offline[text];
