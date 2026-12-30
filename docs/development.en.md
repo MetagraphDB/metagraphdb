@@ -22,10 +22,16 @@ After changing the [gRPC schema](../service/metadb/pb/metadb.proto), run `bash g
 
 On branch pushes and pull requests, [CI](../.github/workflows/ci.yml) checks formatting, runs `go vet`, builds both binaries and runs JavaScript tests and Go tests with race detection. Download `coverage.out` from the run for seven days.
 
-Pushes and manual runs use the Coolify runner with the `self-hosted` and `coolify` labels. Pull requests and Docker Hub publishing use GitHub’s `ubuntu-latest`. Both checks can run for a branch in the repository with an open pull request.
+Branch pushes use the Coolify runner with the `self-hosted` and `coolify` labels. Pull requests, manual runs and publication use GitHub’s `ubuntu-latest`.
 
 ### Publishing to Docker Hub
 
-Protect the default branch and configure a GitHub Actions secret `DOCKER_HUB_TOKEN` with write access to `daniknik/metagraph_db`. For a release, change [VERSION](../VERSION) to `X.Y.Z` or `X.Y.Z-devN`. After successful checks on the protected default branch, CI publishes the image with that tag. Branch creation skips publication.
+1. Create public repositories `daniknik/metagraph_db` and `daniknik/metagraph_workspace`. Add a Docker Hub token with read and write permissions as the GitHub Actions repository secret `DOCKER_HUB_TOKEN`.
+2. Keep the default branch protected. Update [VERSION](../VERSION) to `X.Y.Z` or `X.Y.Z-devN` and the defaults in `compose.yaml`. Pin the installation instructions to the reviewed Compose revision.
+3. After successful tests on the protected default branch, a change to VERSION or the CI workflow triggers publication. Both Linux amd64 images build before the first push. CI skips existing tags and checks anonymous access to both manifests.
 
-To retry, choose **Actions → CI → Run workflow** and the default branch. CI leaves existing tags untouched.
+To retry after a partial upload, choose **Actions → CI → Run workflow** on the default branch. For local builds from a checkout, use the separate development tags with the command below.
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml build
+```

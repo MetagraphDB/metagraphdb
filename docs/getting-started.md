@@ -2,17 +2,24 @@
 
 [Документация](README.md) · [English](getting-started.en.md)
 
-На одном хосте будут работать сервер с постоянным томом и Workspace. Docker собирает оба образа. Понадобятся Git, Docker Engine с Compose v2 и поддержкой `--wait`, оболочка sh и OpenSSL 1.1.1 или новее. Для первой сборки нужен доступ к реестру образов и модулям Go.
+Установите MetagraphDB и Workspace на один хост Linux x86-64. Понадобятся Docker Engine с Compose v2 и поддержкой `--wait`, curl, sh и OpenSSL 1.1.1 или новее. Разрешите исходящие HTTPS-соединения с GitHub и Docker Hub.
 
 ## Docker
 
-Запустите команды из каталога, доступного только администратору развёртывания. Для повторяемой установки зафиксируйте проверенную ревизию репозитория.
+Для первой установки откройте каталог, доступный только администратору. Скачайте конфигурацию Compose и скрипт создания ключей из одной закреплённой ревизии. Проверьте оба файла перед выполнением второго блока. Образы `daniknik/metagraph_db:6.0.0` и `daniknik/metagraph_workspace:6.0.0` публичные. Токен для скачивания не нужен.
 
 ```sh
-git clone https://github.com/MetagraphDB/metagraphdb.git
-cd metagraphdb
-sh deploy/init.sh
-docker compose up -d --build --wait
+mkdir -m 700 metagraphdb && cd metagraphdb &&
+mkdir deploy &&
+base=https://raw.githubusercontent.com/MetagraphDB/metagraphdb/0786a8281d94b58f6abd8144b13ef1ea8acdb3c6 &&
+curl -fsSL "$base/compose.yaml" -o compose.yaml &&
+curl -fsSL "$base/deploy/init.sh" -o deploy/init.sh
+```
+
+```sh
+docker compose pull &&
+sh deploy/init.sh &&
+docker compose up -d --wait &&
 docker compose ps
 ```
 
@@ -46,7 +53,7 @@ gRPC доступен в изолированной сети Compose по име
 
 - Остановите сервисы командой `docker compose stop`. Для запуска с прежними данными используйте `docker compose up -d --wait`.
 - При переносе старого тома сначала проверьте на копии, что UID 65532 может читать и записывать данные. Перед обновлением сделайте [холодную копию](operations.md#резервная-копия-и-восстановление) тома и защищённую копию конфигурации и ключей. Проверьте восстановление в изолированном окружении. Для версии 5.x следуйте [плану перехода](upgrade-6.md).
-- **Команда `docker compose down -v` удалит том и данные.** Для смены версии после проверки копии используйте `docker compose up -d --build --wait`.
+- **Команда `docker compose down -v` удалит том и данные.** После проверки копии укажите опубликованную версию обоих образов в `.env`, например `MDB_VERSION=6.0.0`. Сверьте изменения Compose в выбранном выпуске и выполните `docker compose pull && docker compose up -d --wait`. Сохраните имя проекта, том и ключи.
 
 ## Новая база
 

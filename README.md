@@ -10,13 +10,17 @@ MetagraphDB хранит графы внутри узлов и направле�
 
 ## Docker Compose
 
-Разверните сервер и Workspace на одном хосте с Git, Docker Compose v2 и OpenSSL 1.1.1 или новее. Контейнеры собираются из этого репозитория. База начинает работу с пустым графом и хранит данные в именованном томе.
+Docker Compose скачает `daniknik/metagraph_db:6.0.0` и `daniknik/metagraph_workspace:6.0.0` из Docker Hub. На хосте Linux x86-64 понадобятся Docker Engine с Compose v2, curl, sh и OpenSSL 1.1.1 или новее. Для первой установки скачайте два файла из одной закреплённой ревизии. База начнёт работу с пустым графом в постоянном томе.
 
 ```sh
-git clone https://github.com/MetagraphDB/metagraphdb.git
-cd metagraphdb
-sh deploy/init.sh
-docker compose up -d --build --wait
+mkdir -m 700 metagraphdb && cd metagraphdb &&
+mkdir deploy &&
+base=https://raw.githubusercontent.com/MetagraphDB/metagraphdb/0786a8281d94b58f6abd8144b13ef1ea8acdb3c6 &&
+curl -fsSL "$base/compose.yaml" -o compose.yaml &&
+curl -fsSL "$base/deploy/init.sh" -o deploy/init.sh &&
+docker compose pull &&
+sh deploy/init.sh &&
+docker compose up -d --wait &&
 docker compose ps
 ```
 
