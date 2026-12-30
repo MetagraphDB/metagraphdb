@@ -1,5 +1,5 @@
 #!/bin/sh
-# Generate credentials once per checkout. Never replace an existing identity.
+# Generate credentials once per deployment. Never replace an existing identity.
 set -eu
 cd "$(dirname "$0")/.."
 umask 077
