@@ -4,16 +4,20 @@
 
 Сервер читает [config.yaml](../config.yaml) из рабочего каталога или файл, переданный через `-config`. Переменные окружения имеют приоритет над YAML. Чтобы переопределить параметр, добавьте префикс `MDB_`, замените точки на подчёркивания и переведите имя в верхний регистр.
 
-```bash
-MDB_SYSTEM_PORT=18001 MDB_SYSTEM_PEBBLE_DIRPATH=./data/example \
-  MDB_LOGGING_LEVEL=info ./build/out -config config.yaml
+В [Docker Compose](getting-started.md#docker) оба сервиса используют адрес `metagraphdb:8000`. Настройки сервера задайте в `compose.override.yaml` рядом с `compose.yaml`. Например, включите информационный журнал.
+
+```yaml
+services:
+  metagraphdb:
+    environment:
+      MDB_LOGGING_LEVEL: info
 ```
 
-Для этого процесса укажите в Workspace `localhost:18001`. Если сервер и Workspace запущены из разных каталогов, задайте адрес подключения явно.
+Примените изменения командой `docker compose up -d --wait` и проверьте `docker compose logs --tail 30 metagraphdb`. Файл `config.yaml` из репозитория по умолчанию не встроен в образ.
 
 ## Доступ
 
-Включить RBAC можно через `MDB_SECURITY_ENABLED=true` без YAML. TLS включён по умолчанию при RBAC. См. [все переменные и поля security](domain-rules.md#настройка-сервера) и [первый локальный вход](domain-rules.md#локальный-запуск-без-сертификатов). Пользователей, сервисные записи, роли и назначения можно хранить в каталоге базы или в отдельных YAML по папкам. Правила JSON поддерживают режимы `file` и `combined`.
+Включить RBAC можно через `MDB_SECURITY_ENABLED=true` без YAML. TLS включён по умолчанию при RBAC. См. [все переменные и поля security](domain-rules.md#настройка-сервера) и [первый локальный вход](domain-rules.md#вход-через-docker-compose). Пользователей, сервисные записи, роли и назначения можно хранить в каталоге базы или в отдельных YAML по папкам. Правила JSON поддерживают режимы `file` и `combined`.
 
 ## Система и журнал
 

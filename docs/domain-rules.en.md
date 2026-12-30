@@ -2,24 +2,13 @@
 
 [Domain model](domain-rbac.en.md) · [Example CRM rules](domain-rules.example.json) · [Tests](domain-rbac-plan.en.md) · [Русский](domain-rules.md)
 
+## Sign in with Docker Compose
+
+[Deploy the server and Workspace](getting-started.en.md#docker). Choose **Sign in…** on the `metagraphdb:8000` connection. Keep TLS enabled. Use `admin`, the password from `.metagraphdb/admin-password` and the `public` domain. Run `SHOW CURRENT USER`. Once you see `admin`, you can create accounts.
+
 ## Running locally without certificates
 
-To start a new database, run these commands in Bash from the repository root. Enter a nonempty password of your choice. The default username is `admin`. The server generates the password hash for you.
-
-```bash
-go build -o build/out ./cmd
-export MDB_SECURITY_ENABLED=true
-export MDB_SECURITY_TLS_ENABLED=false
-export MDB_ADMIN_USER=admin
-read -rsp 'Administrator password: ' MDB_ADMIN_PASSWORD
-printf '\n'
-export MDB_ADMIN_PASSWORD
-./build/out -config config.yaml
-```
-
-With [config.yaml](../config.yaml) the server listens on `127.0.0.1:8001`. Without a YAML file, the default port is `8000`. In another terminal, run `go run ./cmd/workspace -connection 127.0.0.1:8001`. Open [Workspace](http://localhost:3000/?lang=en), choose **Sign in…** from the connection menu, clear the checkbox for TLS between Workspace and the database, and enter your username and password. Run `SHOW CURRENT USER` to verify your sign-in.
-
-**Without TLS, passwords, tokens and data travel in plaintext.** With RBAC enabled in this mode, the server listens only on `127.0.0.1` by default. Use TLS for external connections. The replication channel has its own mandatory mTLS settings.
+Setting `MDB_SECURITY_TLS_ENABLED=false` disables TLS. Passwords and data travel in plaintext. The server defaults to `127.0.0.1` in this mode. Keep TLS enabled for the [Docker deployment](getting-started.en.md).
 
 ## Where the administrator account is stored
 
@@ -30,14 +19,9 @@ With [config.yaml](../config.yaml) the server listens on `127.0.0.1:8001`. Witho
 
 ### File mode example
 
-Use the environment variables from the local startup example, including the password. Before starting the server, set a separate data directory and create the rules. This example lets you sign in to `public` and run `SHOW USERS`. Grant additional permissions for other actions.
+On a separate deployment, save these rules as `security/rules.json`. Allow UID 65532 to read the directory and files. These rules allow the administrator to enter `public` and run `SHOW USERS`.
 
-```bash
-export MDB_SYSTEM_PEBBLE_DIRPATH=./data/file-example
-export MDB_SECURITY_IDENTITIES_MODE=file
-export MDB_SECURITY_ACCESS_CONTROL_MODE=file
-export MDB_SECURITY_CONFIG_DIR="$(mktemp -d)"
-cat > "$MDB_SECURITY_CONFIG_DIR/rules.json" <<'JSON'
+```json
 {
   "version": 1,
   "rules": [
@@ -45,11 +29,22 @@ cat > "$MDB_SECURITY_CONFIG_DIR/rules.json" <<'JSON'
     {"id":"inspect","user":"admin","resource":"system","actions":["audit"],"effect":"allow"}
   ]
 }
-JSON
-./build/out -config config.yaml
 ```
 
-For a permanent installation, replace the temporary directory with the directory containing your rules. To combine catalog permissions with file-based users, set `MDB_SECURITY_ACCESS_CONTROL_MODE=catalog` and use a directory with YAML files and no `rules.json`.
+Add `compose.override.yaml` next to `compose.yaml`.
+
+```yaml
+services:
+  metagraphdb:
+    environment:
+      MDB_SECURITY_IDENTITIES_MODE: file
+      MDB_SECURITY_ACCESS_CONTROL_MODE: file
+      MDB_SECURITY_CONFIG_DIR: /etc/metagraphdb/security
+    volumes:
+      - ./security:/etc/metagraphdb/security:ro
+```
+
+Run `docker compose up -d --wait`. Sign in again and check `SHOW USERS`. File mode needs the password on every start. Keep the secret file available to the container.
 
 ## Server configuration
 

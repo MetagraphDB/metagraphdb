@@ -8,7 +8,7 @@ You can [run locally with a password](domain-rules.en.md#running-locally-without
 
 - Set `MDB_SECURITY_ENABLED=true` and supply a plain password via `MDB_ADMIN_PASSWORD`. Override the default `admin` user with `MDB_ADMIN_USER`. The server derives an Argon2id hash.
 - In `catalog` mode the password bootstraps the administrator. In `file` mode supply it at each startup or manage all users through YAML. In `file` and `combined` permission modes, JSON rules apply, including domain access.
-- For local use set `MDB_SECURITY_TLS_ENABLED=false`. The server then defaults to `127.0.0.1`. For Docker [set the address inside the container](getting-started.en.md#local-container-with-password-access).
+- For local use set `MDB_SECURITY_TLS_ENABLED=false`. The server then defaults to `127.0.0.1`. For Docker [set the address inside the container](getting-started.en.md#docker).
 - In [Workspace](workspace.en.md) disable TLS at login only for a local server without certificates.
 
 ## Upgrading from 5.6.0

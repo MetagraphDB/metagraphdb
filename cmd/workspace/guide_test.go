@@ -16,7 +16,7 @@ import (
 	"metagraph-db/service/metadb/pb"
 )
 
-func TestShopDemoQueries(t *testing.T) {
+func TestDocumentationQueries(t *testing.T) {
 	for _, tc := range []struct {
 		lang, suffix, shop, bank, payment string
 	}{
@@ -43,18 +43,17 @@ func TestShopDemoQueries(t *testing.T) {
 				}
 				return res.GetRows()
 			}
-			seed, err := seeds.ReadFile("demo" + tc.suffix + ".mdb")
-			if err != nil {
-				t.Fatal(err)
+			_, examples := guideExamples(t, "README"+tc.suffix+".md", 2)
+			count := query(examples[0])
+			if !slices.Equal(count.Columns, []string{"nodes"}) || len(count.Rows) != 1 || count.Rows[0].Values[0].GetInteger() != 0 {
+				t.Fatalf("initial node count: %v", count)
 			}
-			query(string(seed))
-
-			readme, examples := demoExamples(t, "README"+tc.suffix+".md", 5)
-			payment, details := demoExamples(t, "docs/payment"+tc.suffix+".md", 3)
+			if rows := query(examples[1]); len(rows.Rows) != 0 {
+				t.Fatalf("initial payments: %v", rows)
+			}
+			payment, details := guideExamples(t, "docs/payment"+tc.suffix+".md", 4)
+			query(details[0])
 			const scan = "FROM METAGRAPH AS x RETURN x"
-			if !strings.Contains(readme, "`"+scan+"`") {
-				t.Fatal("missing Workspace query in README")
-			}
 			graph := query(scan)
 			if !graph.GetCompleteMetagraph() {
 				t.Fatal("Workspace query did not return the complete graph")
@@ -70,38 +69,15 @@ func TestShopDemoQueries(t *testing.T) {
 				}
 			}
 			if nodes[tc.shop] == "" || nodes[tc.bank] == "" || edges[tc.payment] == "" {
-				t.Fatal("missing shop, bank or payment in the demo graph")
+				t.Fatal("missing shop, bank or payment in the payment graph")
 			}
 
-			steps := query(examples[0])
-			bankOwner := query(examples[1])
-			if !slices.Equal(bankOwner.Columns, []string{"operation"}) || len(bankOwner.Rows) != 1 ||
-				bankOwner.Rows[0].Values[0].GetStringValue() != tc.payment ||
-				!strings.Contains(readme, "operation = "+tc.payment) {
-				t.Fatalf("bank owner differs from README: %v", bankOwner)
-			}
-			checkDemoTables(t, readme, query(examples[2]), steps)
-
-			created := query(examples[3])
-			if !slices.Equal(created.Columns, []string{"eventId"}) || len(created.Rows) != 1 ||
-				created.Rows[0].Values[0].GetGraphIdText() == "" {
-				t.Fatalf("expected the new event ID: %v", created)
-			}
-			levels := query(examples[4])
-			if !slices.Equal(levels.Columns, []string{"operation", "depth"}) || len(levels.Rows) != 2 {
-				t.Fatalf("nested owners: %v", levels)
-			}
-			for i, name := range []string{"Pack", "Delivery"} {
-				values := levels.Rows[i].Values
-				if len(values) != 2 || values[0].GetStringValue() != name || values[1].GetInteger() != int64(i+1) ||
-					!strings.Contains(readme, fmt.Sprintf("| %s | %d |", name, i+1)) {
-					t.Fatalf("unexpected owner at depth %d: %v", i+1, values)
-				}
-			}
-			checkDemoTables(t, payment, query(details[0]), query(details[1]))
+			paths := query(details[1])
+			checkPaymentTables(t, payment, paths, query(examples[1]))
+			checkPaymentTables(t, payment, paths, query(details[2]))
 
 			// The two fragments share the same bank. Their order is unspecified.
-			membership := query(details[2])
+			membership := query(details[3])
 			if !slices.Equal(membership.Columns, []string{"owner", "bank_id"}) || len(membership.Rows) != 2 {
 				t.Fatalf("bank memberships: %v", membership)
 			}
@@ -113,14 +89,44 @@ func TestShopDemoQueries(t *testing.T) {
 				}
 				delete(owners, v[0].GetGraphIdText())
 			}
+			_, moves := guideExamples(t, "docs/nesting"+tc.suffix+".md", 4)
+			// Use the returned IDs. A live database need not start at node-1:1.
+			created := query(moves[0])
+			if len(created.Rows) != 1 {
+				t.Fatalf("creating nested objects: %v", created)
+			}
+			ids := created.Rows[0].Values
+			if len(ids) != 3 || ids[2].GetGraphIdText() == "" {
+				t.Fatalf("missing IDs: %v", ids)
+			}
+			if op := query(moves[1]); len(op.Rows) != 1 || op.Rows[0].Values[0].GetStringValue() != "Verify" {
+				t.Fatalf("unexpected verification: %v", op)
+			}
+			checkDepth := func(names ...string) {
+				t.Helper()
+				levels := query(moves[2])
+				if len(levels.Rows) != len(names) {
+					t.Fatalf("nested owners: %v", levels)
+				}
+				for i, name := range names {
+					v := levels.Rows[i].Values
+					if len(v) != 3 || v[0].GetStringValue() != name || v[1].GetInteger() != int64(i+1) || v[2].GetGraphIdText() != ids[2].GetGraphIdText() {
+						t.Fatalf("wrong owner at depth %d: %v", i+1, v)
+					}
+				}
+			}
+			checkDepth("Verify", "Pay")
+			move := strings.NewReplacer("edge-1:1", ids[0].GetGraphIdText(), "edge-2:1", ids[1].GetGraphIdText(), "node-4:1", ids[2].GetGraphIdText()).Replace(moves[3])
+			query(move)
+			checkDepth("Pay")
 		})
 	}
 }
 
 // Run the Markdown examples themselves so edits to the published queries are tested.
-func demoExamples(t *testing.T, name string, count int) (string, []string) {
+func guideExamples(t *testing.T, name string, count int) (string, []string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", name))
+	data, err := os.ReadFile(filepath.Join("..", "..", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +142,7 @@ func demoExamples(t *testing.T, name string, count int) (string, []string) {
 	return doc, queries
 }
 
-func checkDemoTables(t *testing.T, doc string, paths, steps *pb.QueryRows) {
+func checkPaymentTables(t *testing.T, doc string, paths, steps *pb.QueryRows) {
 	t.Helper()
 	if !slices.Equal(paths.Columns, []string{"hops", "route"}) || len(paths.Rows) != 2 {
 		t.Fatalf("API-to-bank paths: %v", paths)

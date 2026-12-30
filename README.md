@@ -4,127 +4,55 @@
 
 MetagraphDB хранит графы внутри узлов и направленных рёбер. Например, на схеме магазина платёж соединяет сервис оплаты с банком. Внутри этого ребра можно хранить проверку карты и измерять её длительность. Банк остаётся одним узлом на обоих уровнях.
 
-[Быстрый старт](#быстрый-старт) · [MDB Query 0.13](#mdb-query) · [Документация](docs/README.md) · [Что нового в 6.0.0](docs/release-6.0.0.md) · [English](README.en.md)
+[Развернуть в Docker](#docker-compose) · [MDB Query 0.13](#mdb-query) · [Документация](docs/README.md) · [Что нового в 6.0.0](docs/release-6.0.0.md) · [English](README.en.md)
 
 > **Обновляетесь с 5.x?** Сначала [проверьте восстановление из резервной копии](docs/upgrade-6.md). После первого построения индекса `UNIQUE` сервер 5.x не откроет каталог данных.
 
-## Быстрый старт
+## Docker Compose
 
-Понадобятся Git и Go 1.22.9. В первом терминале запустите сервер с [готовым графом магазина](cmd/workspace/demo/demo.mdb).
+Разверните сервер и Workspace на одном хосте с Git, Docker Compose v2 и OpenSSL 1.1.1 или новее. Контейнеры собираются из этого репозитория. База начинает работу с пустым графом и хранит данные в именованном томе.
 
-```bash
+```sh
 git clone https://github.com/MetagraphDB/metagraphdb.git
 cd metagraphdb
-go run ./cmd/workspace/demo
+sh deploy/init.sh
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-Во втором терминале из каталога `metagraphdb` запустите Workspace.
+1. Откройте [Workspace](http://localhost:3000/?lang=ru) на хосте сервера или через SSH-туннель. Выберите **Войти…** для `metagraphdb:8000`. Оставьте TLS включённым.
+2. Войдите как `admin` в домен `public` с паролем из `.metagraphdb/admin-password`. Сохраните его в менеджере паролей. Для приложения заведите [отдельную учётную запись](docs/domain-rules.md).
+3. В редакторе выполните `SHOW CURRENT USER`. Ожидается `admin`. Затем выполните следующий запрос через **Ctrl+Enter**.
 
-```bash
-go run ./cmd/workspace -connection 127.0.0.1:8011
+```text
+FROM NODE AS n RETURN COUNT(*) AS nodes
 ```
 
-Откройте [localhost:3000](http://localhost:3000/?lang=ru). Выполняйте [запросы](#mdb-query) по одному через `Ctrl+Enter`. При перезапуске демосервера граф возвращается в исходное состояние.
+На новом томе вы получите `nodes = 0`. Для повторного запуска используйте `docker compose up -d`. Повторно создавать ключи не нужно. Команда `docker compose down -v` удалит данные.
 
-[Своя база](docs/getting-started.md) · [Docker](docs/getting-started.md#docker) · [Настройка сервера](docs/configuration.md)
+Сервер принимает gRPC внутри сети Docker. Workspace доступен по HTTP только на `127.0.0.1:3000`. Перед внешним доступом настройте HTTPS и контроль доступа. См. [подключение и обслуживание](docs/getting-started.md) и [резервное копирование](docs/operations.md#резервная-копия-и-восстановление).
 
 ## MDB Query
 
-Выполните запросы в базе магазина. Круглые скобки обозначают узел, квадратные обозначают ребро.
-
-| Что найти | Шаблон | Как читать |
-| --- | --- | --- |
-| Содержимое | `[payment] >> [step]` | Ребро внутри платежа |
-| Владельцев | `(bank) << [payment]` | Рёбра, в которые входит банк |
-| Соседей | `(a)-[e]->(b)` | Связь между двумя узлами |
-
-### Что внутри платежа
-
-**Сколько времени заняла проверка карты?**
+Круглые скобки обозначают узел, квадратные обозначают ребро. Оператор `>>` выбирает содержимое, а `<<` находит владельцев. Например, запрос возвращает вложенные операции для каждого платежа.
 
 ```text
-FROM EDGE AS payment
-WHERE payment.name = 'платёж'
+FROM EDGE AS payment WHERE payment.name = 'платёж'
 MATCH [payment] >> [step]
 RETURN payment.latency_ms AS payment_ms,
        step.name AS operation,
        step.latency_ms AS step_ms
 ```
 
-| payment_ms | operation | step_ms |
-| ---: | --- | ---: |
-| 84 | проверка | 41 |
+Если платежей нет, результат пуст. В [модели платежа](docs/payment.md) проверка карты занимает 41 мс из 84 мс. Примеры с записью выполняйте в [отдельной базе](docs/getting-started.md#новая-база).
 
-### Какому ребру принадлежит банк
+| Задача | Шаблон |
+| --- | --- |
+| Найти рёбра, в которые входит банк | `MATCH (bank) << [payment]` |
+| Найти узлы на глубинах от 1 до 3 | `MATCH [payment] >>{1,3} (n) WITH DEPTH AS d` |
+| Получить концы ребра | `MATCH (a)-[payment]->(b)` |
 
-```text
-FROM NODE AS bank WHERE bank.name = 'Банк'
-MATCH (bank) << [payment]
-RETURN payment.name AS operation
-```
-
-В результате одна строка, `operation = платёж`. Замените `[payment]` на `(payment)`, чтобы увидеть владельца-узел «Магазин». Банк также служит концом ребра. Связь с банком и включение банка в состав платежа задаются независимо.
-
-### Два пути от API до банка
-
-<p align="center">
-  <img src="docs/brand/shop.png" width="560" alt="Один путь ведёт от API через «Заказы» и «Оплату» в банк. Второй проходит через очередь и базу данных внутри «Заказов», затем по ребру «аудит» к «Проверке» внутри платежа и в тот же банк. Склад общий для магазина и заказов.">
-</p>
-
-Поиск по направленным рёбрам находит оба пути, включая переход по ребру «аудит» из базы заказов к проверке внутри платежа.
-
-```text
-FROM NODE AS api WHERE api.name = 'API'
-MATCH p = ACYCLIC (api)-->{1,4}(bank)
-WHERE bank.name = 'Банк'
-RETURN LENGTH(p) AS hops,
-       MAP(id IN NODES(p) | NODE(id).name) AS route
-ORDER BY hops
-```
-
-| hops | route |
-| ---: | --- |
-| 3 | API → Заказы → Оплата → Банк |
-| 4 | API → Очередь → Заказы БД → Проверка → Банк |
-
-## Как создать вложенное ребро
-
-Выполните этот блок один раз в учебной базе. У доставки будет собственный этап упаковки. Внутри этапа создайте событие `Packed`.
-
-```text
-WRITE {
-  CREATE NODE AS store SET name = 'Warehouse';
-  CREATE NODE AS buyer SET name = 'Buyer';
-  CREATE EDGE FROM store TO buyer AS delivery SET name = 'Delivery';
-  CREATE EDGE FROM store TO buyer IN delivery AS pack SET name = 'Pack';
-  CREATE NODE IN pack AS event SET name = 'Packed';
-  RETURN event._id AS eventId
-}
-```
-
-Сохраните `eventId`. Следующий запрос поднимается от события к владельцам на один или два уровня.
-
-```text
-FROM NODE AS event WHERE event.name = 'Packed'
-MATCH (event) <<{1,2} [owner] WITH DEPTH AS d
-RETURN owner.name AS operation, d AS depth
-ORDER BY depth
-```
-
-| operation | depth |
-| --- | ---: |
-| Pack | 1 |
-| Delivery | 2 |
-
-Пройдите [урок по переносу между уровнями](docs/nesting.md) в отдельной пустой базе. Для сравнения составов и подсчёта разных путей к одному внутреннему графу используйте [фрагменты](docs/fragments.md).
-
-## Workspace
-
-Откройте [демобазу](#быстрый-старт) в [Workspace](docs/workspace.md) и выполните `FROM METAGRAPH AS x RETURN x`. Нажмите **Пересечения**, чтобы увидеть, как «Склад» входит и в «Магазин», и в «Заказы». В меню **Вид графа** можно переключаться между прямоугольниками и круглыми пузырями.
-
-Откройте подключения и домены в разных вкладках. В контекстном меню подключения включите **Только чтение**. На защищённых вкладках появится замок. Чтобы построить граф по части результата, отметьте нужные строки в таблице.
-
-![В Workspace открыт граф магазина. У заказов и платежа раскрыты фрагменты. Склад и банк показаны по одному разу.](docs/workspace.png)
+[Запись и перенос между уровнями](docs/nesting.md) · [Модель данных](docs/model.md) · [Workspace](docs/workspace.md)
 
 ## Запись, доступ и репликация
 

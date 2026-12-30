@@ -8,7 +8,7 @@ A carrier leases primary and backup circuits from separate providers. A bridge c
 
 ## Sample data
 
-Run this block once in the [demo database](../payment.en.md), then run each query separately. All data is fictional.
+Open a [separate empty database](../getting-started.en.md#fresh-database) in Workspace. Run each write block once and each read separately.
 
 <details>
 <summary>Show the WRITE block</summary>

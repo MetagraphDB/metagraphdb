@@ -106,7 +106,6 @@ const english = {
   "Введите адрес сервера и нажмите «Подключиться».": "Enter the server address and click Connect.",
   "Вход": "Sign in",
   "Откройте Workspace по HTTPS или на localhost": "Open Workspace over HTTPS or on localhost",
-  "Демо · снимок": "Demo · snapshot",
   "Не удалось загрузить настройки Workspace": "Could not load Workspace settings",
   "Настройки Workspace недоступны": "Workspace settings unavailable",
   "Создать узел": "Create a node",

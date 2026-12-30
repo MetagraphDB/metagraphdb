@@ -31,7 +31,7 @@ ORDER BY depth, id
 [Upgrade from 5.6.1 and verify rollback](upgrade-6.en.md).
 
 1. Save your data and configuration. Pause writes during the upgrade. In a cluster, upgrade every replica before the primary. Keep `attribute_deltas` disabled on existing v1 clusters. Format v2 requires a [separate cluster](replication.en.md).
-2. Upgrade the server and Workspace. You can [build the server and Workspace locally](getting-started.en.md#docker) from revision `1a5193e`. Check the query language version via [Metadata](grpc.en.md) and verify replica connections.
+2. Upgrade the server and Workspace. You can [build the server and Workspace locally](getting-started.en.md#docker). Check the query language version via [Metadata](grpc.en.md) and verify replica connections.
 3. With existing `UNIQUE` rules, the first write may trigger an index build and full graph validation. Schedule this off peak and check write budgets and replication limits. Verify that replicas have caught up before resuming traffic.
 
 To roll back, restore a compatible backup into a separate directory. Migrate writes acknowledged after the backup separately.

@@ -1,8 +1,8 @@
 # MetagraphDB examples
 
-[Start the demo](../payment.en.md) · [Model catalog](../systems/README.en.md) · [MDB Query](../query.en.md) · [Русский](README.md)
+[Deploy with Docker](../getting-started.en.md) · [Model catalog](../systems/README.en.md) · [MDB Query](../query.en.md) · [Русский](README.md)
 
-The payment graph is preloaded. For each additional example, run its data block once, then execute the query separately with Ctrl+Enter. Restarting the demo resets the database. All examples use fictional data.
+Open a [separate empty database](../getting-started.en.md#fresh-database) in Workspace. Run the write block once.
 
 | Domain | Question |
 | --- | --- |

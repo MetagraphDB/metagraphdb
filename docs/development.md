@@ -4,6 +4,8 @@
 
 Для сервера и Workspace используйте Go из [go.mod](../go.mod). Для тестов модели визуализации нужен Node.js с поддержкой `node:test`.
 
+Для развёртывания используйте [Docker Compose](getting-started.md). Команды ниже предназначены для разработки и тестирования.
+
 ```bash
 go build -o build/out ./cmd
 go build -o build/workspace ./cmd/workspace

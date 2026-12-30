@@ -14,7 +14,6 @@
 | Writes and catalog | Typed creation, rollback when a second change is denied, cross-domain cascades, identical names, function calls and views. Reopening the database and reading from an unprotected replica. |
 
 ```bash
-go build -o build/out ./cmd
 go test ./...
 go test -race ./lib/config ./lib/security ./service/metadb -run 'Test(Security|FileSecurity|MergeRules|RejectInvalidFiles|Domain|Bootstrap|EdgeProjection)'
 go test ./service/metadb -run '^$' -bench BenchmarkSecurityProjection -benchmem

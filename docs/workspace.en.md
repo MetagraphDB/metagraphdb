@@ -8,7 +8,7 @@
 
 **Language.** Select RU or EN in the top bar. Workspace remembers the setting in this browser. A link with `?lang=en` or `?lang=ru` overrides it on load. Switching languages preserves the query, parameters and result. Data and database diagnostics keep their original text.
 
-For the [English demo](payment.en.md), start `go run ./cmd/workspace/demo -lang en`. Omit `-lang en` for Russian data. Select **Examples → Full graph**, then click **Run**.
+The screenshot shows the [payment model](payment.en.md). Open [Workspace with Docker](getting-started.en.md) and query the objects in your database.
 
 **Theme.** Use the moon or sun in the top right to switch all tabs. The browser remembers your choice. [Preview dark mode](workspace-dark.en.png)
 
@@ -58,13 +58,14 @@ Choose **Connection settings…** in the connection menu. Existing tabs retain t
 | --- | --- |
 | `-connection` or `-grpc` | Database address. Overrides `MDB_WORKSPACE_CONNECTION`. Defaults to localhost and the local Workspace configuration’s `system.port` |
 | `-host`, `-port` | HTTP address, default `127.0.0.1:3000` |
+| `MDB_WORKSPACE_TLS=true` | Enables TLS for the initial connection. Docker Compose sets this option. Keep TLS enabled for new profiles. |
 | `-read-only` | Blocks writes and catalog changes across this Workspace instance. Reads and `EXPLAIN` remain available |
 
 Right-click a connection or open its **⋯** menu and select **Read-only**. A check mark means the setting covers all current and future tabs on the connection. You cannot change it while a query is running. Production starts in read-only mode. With writes enabled, Staging and Production ask for confirmation of writes from the editor.
 
 A lock at the start of a tab indicates a Workspace read restriction. Hover over the lock to see its source. If the connection allows writes, the tab menu offers **Read-only tab**. Copies of query text and queries opened from the catalog start with this protection. It survives changes to the connection setting.
 
-With `-read-only` the locks remain visible and the controls are hidden. An unlocked tab does not guarantee database write permission. Use RBAC or the service flag for enforcement. For shared read access run `./build/workspace -read-only -connection localhost:8001`. This restriction applies to requests through this instance only.
+With `-read-only` the locks remain visible and the controls are hidden. An unlocked tab does not guarantee database write permission. Use RBAC or the service flag for enforcement. For shared read access append `-read-only` to the `workspace` service command in Compose. This restriction applies to requests through this instance only.
 
 > **RBAC sign-in.** Click **+** by **Connections** or choose **Sign in…** from the connection menu. Enter the address, username, password and optional domain. Use localhost or HTTPS. Workspace uses `LOGIN` to obtain a one-hour session key kept in page memory. **Sign out** sends `LOGOUT` and clears all tabs in the session. Sign in again when the key expires. Workspace uses TLS by default and checks the server name and certificate against the system trust store. For a [local database without certificates](domain-rules.en.md#running-locally-without-certificates), uncheck TLS at login. TLS failures never trigger a plaintext fallback. Restrict HTTP access and outbound connections. A fresh database without [RBAC](domain-rules.en.md) runs without authentication.
 

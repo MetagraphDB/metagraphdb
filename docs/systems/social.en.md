@@ -10,7 +10,7 @@ An analyst compares team membership and observed exchanges. Filtering out Miraâ€
 
 ## Sample data
 
-Start the [demo and Workspace](../payment.en.md). Execute the write block once, then run each read query separately. All data is fictional.
+Open a [separate empty database](../getting-started.en.md#fresh-database) in Workspace. Run each write block once and each read separately.
 
 ```text
 WRITE {
