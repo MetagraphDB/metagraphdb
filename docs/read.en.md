@@ -131,7 +131,7 @@ RETURN n._id, NODE('node-999:1') AS missing
 
 ### Owners of unknown kind
 
-A node **or** an edge can own a fragment. In version 0.12, calling `NODE(f._owner)` dynamically with an edge ID may return `DataLoss`. Check the kind of the reference first. To list all owners regardless of kind, use a mixed-kind source and a membership test.
+Both nodes and edges can own graphs. If you know a member, use [`<<`](nesting.en.md) with the desired owner kind. If you only have the fragment ID, check the kind of `f._owner` before calling `NODE` or `EDGE`. Use a mixed source to list all owners.
 
 ```text
 FROM METAGRAPH AS x

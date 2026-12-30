@@ -22,7 +22,7 @@ See language operations in `logical` and implementation choices in `physical`. I
 EXPLAIN FROM NODE AS n WHERE n.name = 'Moscow' RETURN n._id
 ```
 
-A single-property filter projecting just IDs here uses `ScanAttributes(NODE)`. Its cost still depends on data volume. Recheck the plan after changing projections or filters.
+The plan shows `ScanAttributes(NODE)` for a property scan. For a simple equality filter, the executor can use a ready [`UNIQUE` index](query-catalog.en.md#unique) to select candidates by value. Compare actual work with [`PROFILE`](query-profile.en.md) on the same data with the same permissions.
 
 ```text
 EXPLAIN FROM EDGE AS e RETURN e._id, e.hours ORDER BY e.hours DESC, e._id LIMIT 10
@@ -53,6 +53,8 @@ For `ResourceExhausted` the Query handler returns `google.rpc.ErrorInfo` in doma
 - For oversized responses request individual fields and [pages](read.en.md#sorting-and-pagination). A client-side rejection can follow a successful commit.
 
 ## Backup and recovery
+
+[Upgrade from 5.6.1 and verify rollback](upgrade-6.en.md).
 
 To take a cold backup of a standalone database, follow these steps.
 

@@ -45,8 +45,7 @@ ORDER BY hops
 ```text
 FROM EDGE AS payment
 WHERE payment.name = 'платёж'
-MATCH MEMBER EDGE step
-  IN FRAGMENT FRAGMENT_BY_ID(payment._fragment)
+MATCH [payment] >> [step]
 RETURN payment.latency_ms AS payment_ms,
        step.name AS operation,
        step.latency_ms AS step_ms
@@ -56,7 +55,7 @@ RETURN payment.latency_ms AS payment_ms,
 | ---: | --- | ---: |
 | 84 | проверка | 41 |
 
-[В какие фрагменты входит банк?](docs/payment.md#принадлежность-банка) · [Справочник MDB Query](docs/query.md) · [Состав и вложенность](docs/fragments.md) · [11 коротких примеров](docs/examples/README.md)
+[В какие фрагменты входит банк?](docs/payment.md#принадлежность-банка) · [Вложенные узлы и рёбра](docs/nesting.md) · [Справочник MDB Query](docs/query.md) · [Состав и вложенность](docs/fragments.md) · [11 коротких примеров](docs/examples/README.md)
 
 ## Быстрый старт
 

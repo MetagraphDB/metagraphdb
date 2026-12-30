@@ -30,43 +30,35 @@ WRITE {
   CREATE EDGE FROM hub TO north AS main0 SET circuit = 'Север', path_role = 'основной';
   CREATE NODE AS fibermain0 SET fiber = 'Север-основной';
   CREATE EDGE FROM fibermain0 TO viaBridge AS spanmain0 SET link_kind = 'пересекает';
-  CREATE FRAGMENT FOR main0 AS f_main0;
-  ADD fibermain0 TO f_main0; ADD spanmain0 TO f_main0; ADD viaBridge TO f_main0;
+  ADD [main0] >> (fibermain0); ADD [main0] >> [spanmain0]; ADD [main0] >> (viaBridge);
   CREATE EDGE FROM hub TO north AS backup0 SET circuit = 'Север', path_role = 'резервный';
   CREATE NODE AS fiberbackup0 SET fiber = 'Север-резервный';
   CREATE EDGE FROM fiberbackup0 TO viaBridge AS spanbackup0 SET link_kind = 'пересекает';
-  CREATE FRAGMENT FOR backup0 AS f_backup0;
-  ADD fiberbackup0 TO f_backup0; ADD spanbackup0 TO f_backup0; ADD viaBridge TO f_backup0;
+  ADD [backup0] >> (fiberbackup0); ADD [backup0] >> [spanbackup0]; ADD [backup0] >> (viaBridge);
   CREATE EDGE FROM hub TO east AS main1 SET circuit = 'Восток', path_role = 'основной';
   CREATE NODE AS fibermain1 SET fiber = 'Восток-основной';
   CREATE EDGE FROM fibermain1 TO viaBridge AS spanmain1 SET link_kind = 'пересекает';
-  CREATE FRAGMENT FOR main1 AS f_main1;
-  ADD fibermain1 TO f_main1; ADD spanmain1 TO f_main1; ADD viaBridge TO f_main1;
+  ADD [main1] >> (fibermain1); ADD [main1] >> [spanmain1]; ADD [main1] >> (viaBridge);
   CREATE EDGE FROM hub TO east AS backup1 SET circuit = 'Восток', path_role = 'резервный';
   CREATE NODE AS fiberbackup1 SET fiber = 'Восток-резервный';
   CREATE EDGE FROM fiberbackup1 TO viaTunnel AS spanbackup1 SET link_kind = 'пересекает';
-  CREATE FRAGMENT FOR backup1 AS f_backup1;
-  ADD fiberbackup1 TO f_backup1; ADD spanbackup1 TO f_backup1; ADD viaTunnel TO f_backup1;
+  ADD [backup1] >> (fiberbackup1); ADD [backup1] >> [spanbackup1]; ADD [backup1] >> (viaTunnel);
   CREATE EDGE FROM hub TO south AS main2 SET circuit = 'Юг', path_role = 'основной';
   CREATE NODE AS fibermain2 SET fiber = 'Юг-основной';
   CREATE EDGE FROM fibermain2 TO viaRail AS spanmain2 SET link_kind = 'пересекает';
-  CREATE FRAGMENT FOR main2 AS f_main2;
-  ADD fibermain2 TO f_main2; ADD spanmain2 TO f_main2; ADD viaRail TO f_main2;
+  ADD [main2] >> (fibermain2); ADD [main2] >> [spanmain2]; ADD [main2] >> (viaRail);
   CREATE EDGE FROM hub TO south AS backup2 SET circuit = 'Юг', path_role = 'резервный';
   CREATE NODE AS fiberbackup2 SET fiber = 'Юг-резервный';
   CREATE EDGE FROM fiberbackup2 TO viaTunnel AS spanbackup2 SET link_kind = 'пересекает';
-  CREATE FRAGMENT FOR backup2 AS f_backup2;
-  ADD fiberbackup2 TO f_backup2; ADD spanbackup2 TO f_backup2; ADD viaTunnel TO f_backup2;
+  ADD [backup2] >> (fiberbackup2); ADD [backup2] >> [spanbackup2]; ADD [backup2] >> (viaTunnel);
   CREATE EDGE FROM hub TO west AS main3 SET circuit = 'Запад', path_role = 'основной';
   CREATE NODE AS fibermain3 SET fiber = 'Запад-основной';
   CREATE EDGE FROM fibermain3 TO viaBridge AS spanmain3 SET link_kind = 'пересекает';
-  CREATE FRAGMENT FOR main3 AS f_main3;
-  ADD fibermain3 TO f_main3; ADD spanmain3 TO f_main3; ADD viaBridge TO f_main3;
+  ADD [main3] >> (fibermain3); ADD [main3] >> [spanmain3]; ADD [main3] >> (viaBridge);
   CREATE EDGE FROM hub TO west AS backup3 SET circuit = 'Запад', path_role = 'резервный';
   CREATE NODE AS fiberbackup3 SET fiber = 'Запад-резервный';
   CREATE EDGE FROM fiberbackup3 TO viaBridge AS spanbackup3 SET link_kind = 'пересекает';
-  CREATE FRAGMENT FOR backup3 AS f_backup3;
-  ADD fiberbackup3 TO f_backup3; ADD spanbackup3 TO f_backup3; ADD viaBridge TO f_backup3;
+  ADD [backup3] >> (fiberbackup3); ADD [backup3] >> [spanbackup3]; ADD [backup3] >> (viaBridge);
   RETURN hub
 }
 ```
@@ -77,8 +69,8 @@ WRITE {
 
 ```text
 FROM NODE AS x WHERE x.crossing = 'Мост'
-MATCH FRAGMENT f CONTAINING x DIRECTLY
-RETURN EDGE(f._owner).circuit AS city, EDGE(f._owner).path_role AS route
+MATCH (x) << [container]
+RETURN container.circuit AS city, container.path_role AS route
 ORDER BY city, route
 ```
 
@@ -96,9 +88,9 @@ ORDER BY city, route
 
 ```text
 FROM NODE AS x WHERE x.crossing = 'Мост'
-MATCH FRAGMENT f CONTAINING x DIRECTLY
-RETURN EDGE(f._owner).circuit AS city,
-       COUNT(DISTINCT EDGE(f._owner).path_role) AS lost
+MATCH (x) << [container]
+RETURN container.circuit AS city,
+       COUNT(DISTINCT container.path_role) AS lost
 GROUP BY city HAVING lost = 2
 ORDER BY city
 ```

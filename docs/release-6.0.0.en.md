@@ -6,6 +6,8 @@
 
 ## Nested nodes and edges
 
+[Find and move a node inside an edge](nesting.en.md).
+
 [MDB Query 0.13](query.en.md) lets you follow `>>` into a node or edge and use `<<` to find its owners. This query lists the IDs of nodes one to three levels below an edge.
 
 ```text
@@ -25,6 +27,8 @@ ORDER BY depth, id
 - Fixes cover visibility inside `WRITE`, access checks, traversal, replication and Workspace export.
 
 ## Upgrading from 5.6.1
+
+[Upgrade from 5.6.1 and verify rollback](upgrade-6.en.md).
 
 1. Save your data and configuration. Pause writes during the upgrade. In a cluster, upgrade every replica before the primary. Keep `attribute_deltas` disabled on existing v1 clusters. Format v2 requires a [separate cluster](replication.en.md).
 2. Upgrade the server and Workspace. The server image is `daniknik/metagraph_db:6.0.0`. Check the query language version via [Metadata](grpc.en.md) and verify replica connections.

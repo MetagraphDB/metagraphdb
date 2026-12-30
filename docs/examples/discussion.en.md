@@ -22,12 +22,9 @@ WRITE {
   CREATE EDGE FROM r1 TO msg AS q1 SET action = 'quote';
   CREATE EDGE FROM r2 TO msg AS q2 SET action = 'quote';
   CREATE EDGE FROM r3 TO msg AS q3 SET action = 'reply';
-  CREATE FRAGMENT FOR a AS f_a;
-  ADD r1 TO f_a; ADD msg TO f_a; ADD q1 TO f_a;
-  CREATE FRAGMENT FOR b AS f_b;
-  ADD r2 TO f_b; ADD msg TO f_b; ADD q2 TO f_b;
-  CREATE FRAGMENT FOR c AS f_c;
-  ADD r3 TO f_c; ADD msg TO f_c; ADD q3 TO f_c;
+  ADD (a) >> (r1); ADD (a) >> (msg); ADD (a) >> [q1];
+  ADD (b) >> (r2); ADD (b) >> (msg); ADD (b) >> [q2];
+  ADD (c) >> (r3); ADD (c) >> (msg); ADD (c) >> [q3];
   RETURN a, b, c
 }
 ```
@@ -37,8 +34,8 @@ WRITE {
 ```text
 FROM EDGE AS q
 WHERE q.action = 'quote' AND NODE(q._to).msg_id = 'M17'
-MATCH FRAGMENT f CONTAINING q DIRECTLY
-RETURN DISTINCT NODE(f._owner).topic AS topic
+MATCH [q] << (container)
+RETURN DISTINCT container.topic AS topic
 ORDER BY topic
 ```
 

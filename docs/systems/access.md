@@ -62,13 +62,11 @@ WRITE FOR r IN $projects {
   CREATE EDGE FROM role TO logs AS policy SET basis = 'read', policy_id = r.policy;
   CREATE EDGE FROM human TO logs AS specialGrant SET basis = 'exception';
   CREATE EDGE FROM human TO logs AS a SET effective = 'read';
-  CREATE FRAGMENT FOR a AS fa;
-  ADD human TO fa; ADD squad TO fa; ADD role TO fa; ADD logs TO fa;
-  ADD membership TO fa; ADD inherited TO fa; ADD policy TO fa; ADD specialGrant TO fa;
+  ADD [a] >> (human); ADD [a] >> (squad); ADD [a] >> (role); ADD [a] >> (logs);
+  ADD [a] >> [membership]; ADD [a] >> [inherited]; ADD [a] >> [policy]; ADD [a] >> [specialGrant];
   CREATE EDGE FROM bot TO logs AS b SET effective = 'read';
-  CREATE FRAGMENT FOR b AS fb;
-  ADD bot TO fb; ADD role TO fb; ADD logs TO fb;
-  ADD assigned TO fb; ADD policy TO fb;
+  ADD [b] >> (bot); ADD [b] >> (role); ADD [b] >> (logs);
+  ADD [b] >> [assigned]; ADD [b] >> [policy];
   RETURN logs.iam_id AS resource_id
 }
 ```
@@ -93,9 +91,10 @@ RETURN dst.iam_id AS resource_id, a.effective AS permission
 
 ```text
 FROM EDGE AS a WHERE a.effective = 'read' AND NODE(a._from).iam_id = 'user-0042'
-MATCH MEMBER EDGE e IN FRAGMENT FRAGMENT_BY_ID(a._fragment)
-RETURN e.basis AS reason, NODE(e._from).iam_id AS origin,
-       NODE(e._to).iam_id AS destination
+MATCH [a] >> [e]
+MATCH (srcNode)-[e]->(dstNode)
+RETURN e.basis AS reason, srcNode.iam_id AS origin,
+       dstNode.iam_id AS destination
 ORDER BY reason
 ```
 
@@ -112,9 +111,10 @@ ORDER BY reason
 
 ```text
 FROM EDGE AS p WHERE p.policy_id = 'rule-0042'
-MATCH FRAGMENT f CONTAINING p DIRECTLY
-RETURN NODE(EDGE(f._owner)._from).iam_id AS principal,
-       NODE(EDGE(f._owner)._to).iam_id AS resource_id
+MATCH [p] << [container]
+MATCH (srcNode)-[container]->(dstNode)
+RETURN srcNode.iam_id AS principal,
+       dstNode.iam_id AS resource_id
 ORDER BY principal
 ```
 
@@ -129,7 +129,7 @@ ORDER BY principal
 
 ```text
 FROM EDGE AS a WHERE a.effective = 'read'
-MATCH MEMBER EDGE e IN FRAGMENT FRAGMENT_BY_ID(a._fragment)
+MATCH [a] >> [e]
 WHERE e.basis IN ['read', 'exception']
 WITH a._id AS grant_id, COUNT(*) AS routes
 GROUP BY grant_id

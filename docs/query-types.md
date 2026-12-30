@@ -1,4 +1,4 @@
-# Типы узлов и рёбер в MDB Query 0.12
+# Типы узлов и рёбер в MDB Query 0.13
 
 [Справочник MDB Query](query.md) · [Каталог](query-catalog.md) · [Ограничения свойств](query-catalog.md#ограничения-для-свойств) · [English](query-types.en.md)
 

@@ -8,9 +8,11 @@ The server validates the result before commit. A final-row error or oversized re
 
 ## Commit
 
-Independent requests run in parallel with separate indexed Pebble batches. All graph and index changes become visible together after response validation.
+With RBAC disabled, independent requests run in parallel with separate indexed Pebble batches. With [RBAC enabled](domain-rules.en.md), the server serializes protected requests and permission changes.
 
-The first ready batch starts committing immediately with `pebble.Sync`. Meanwhile other ready batches form groups of up to 32. Pebble may synchronize several at once. Each request has its own commit outcome. Waiting readers obtain snapshots between groups. Each reader keeps one snapshot of committed data across subsequent writes.
+The first ready batch starts committing with `pebble.Sync`. Other ready batches can form the next group of up to 32. During log sync, new reads use the previous published snapshot. Once the entire group syncs successfully, the server publishes the new snapshot before acknowledging the writes. A running read keeps its original snapshot.
+
+After a successful write, the next read on the same server sees that change or a later update. An [asynchronous replica](replication.en.md) can lag. Pass the primary position in `metagraph-min-position` to wait for the replica to catch up. With RBAC enabled, route reads to the primary.
 
 ## Locks and conflicts
 

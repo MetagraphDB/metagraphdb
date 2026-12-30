@@ -26,25 +26,20 @@ WRITE {
   CREATE EDGE FROM x TO y AS e SET contact = 'review';
   CREATE EDGE FROM x TO z AS e2 SET contact = 'brief';
   CREATE EDGE FROM u TO z AS e3 SET contact = 'sync';
-  CREATE FRAGMENT FOR a AS f_a;
-  ADD x TO f_a;
-  ADD u TO f_a;
-  CREATE FRAGMENT FOR b AS f_b;
-  ADD y TO f_b;
-  ADD z TO f_b;
-  CREATE FRAGMENT FOR p AS f_p;
-  ADD x TO f_p;
-  ADD y TO f_p;
-  ADD e TO f_p;
-  CREATE FRAGMENT FOR q AS f_q;
-  ADD x TO f_q;
-  ADD z TO f_q;
-  ADD u TO f_q;
-  ADD e2 TO f_q;
-  ADD e3 TO f_q;
-  CREATE FRAGMENT FOR project AS f_project;
-  ADD p TO f_project;
-  ADD q TO f_project;
+  ADD (a) >> (x);
+  ADD (a) >> (u);
+  ADD (b) >> (y);
+  ADD (b) >> (z);
+  ADD [p] >> (x);
+  ADD [p] >> (y);
+  ADD [p] >> [e];
+  ADD [q] >> (x);
+  ADD [q] >> (z);
+  ADD [q] >> (u);
+  ADD [q] >> [e2];
+  ADD [q] >> [e3];
+  ADD (project) >> [p];
+  ADD (project) >> [q];
   RETURN a, b, p, q, project
 }
 ```
@@ -68,9 +63,10 @@ ORDER BY colleague
 
 ```text
 FROM EDGE AS e WHERE e.contact IS NOT NULL AND NODE(e._from).person <> 'Mira'
-MATCH FRAGMENT f CONTAINING e DIRECTLY
-RETURN EDGE(f._owner).channel AS channel, NODE(e._from).person AS sender,
-       NODE(e._to).person AS recipient
+MATCH [e] << [container]
+MATCH (srcNode)-[e]->(dstNode)
+RETURN container.channel AS channel, srcNode.person AS sender,
+       dstNode.person AS recipient
 ```
 
 | channel | sender | recipient |

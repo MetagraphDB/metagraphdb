@@ -45,8 +45,7 @@ ORDER BY hops
 ```text
 FROM EDGE AS payment
 WHERE payment.name = 'payment'
-MATCH MEMBER EDGE step
-  IN FRAGMENT FRAGMENT_BY_ID(payment._fragment)
+MATCH [payment] >> [step]
 RETURN payment.latency_ms AS payment_ms,
        step.name AS operation,
        step.latency_ms AS step_ms
@@ -56,7 +55,7 @@ RETURN payment.latency_ms AS payment_ms,
 | ---: | --- | ---: |
 | 84 | verify | 41 |
 
-[Which fragments contain the bank?](docs/payment.en.md#bank-membership) · [MDB Query reference](docs/query.en.md) · [Fragment membership and nesting](docs/fragments.en.md) · [11 short examples](docs/examples/README.en.md)
+[Which fragments contain the bank?](docs/payment.en.md#bank-membership) · [Nested nodes and edges](docs/nesting.en.md) · [MDB Query reference](docs/query.en.md) · [Fragment membership and nesting](docs/fragments.en.md) · [11 short examples](docs/examples/README.en.md)
 
 ## Quick start
 

@@ -19,8 +19,7 @@ WRITE {
   CREATE NODE AS lint SET job = 'lint', state = 'failed', mandatory = false;
   CREATE EDGE FROM src TO dst AS run SET release_id = 'v42';
   CREATE EDGE FROM buildjob TO testjob AS dep SET relation = 'precedes';
-  CREATE FRAGMENT FOR run AS f_run;
-  ADD buildjob TO f_run; ADD testjob TO f_run; ADD lint TO f_run; ADD dep TO f_run;
+  ADD [run] >> (buildjob); ADD [run] >> (testjob); ADD [run] >> (lint); ADD [run] >> [dep];
   RETURN run
 }
 ```
@@ -29,7 +28,7 @@ WRITE {
 
 ```text
 FROM EDGE AS run WHERE run.release_id = 'v42'
-MATCH MEMBER NODE j IN FRAGMENT FRAGMENT_BY_ID(run._fragment)
+MATCH [run] >> (j)
 WHERE j.mandatory = true AND j.state = 'failed'
 RETURN j.job AS blocker
 ```

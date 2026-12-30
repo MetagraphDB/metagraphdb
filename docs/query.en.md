@@ -4,6 +4,8 @@
 
 The [read query grammar](#clause-order-in-read-queries) shows the order of clauses. Each chapter covers syntax, usage rules and examples with expected results.
 
+Use `>>` and `<<` for nested nodes and edges. [Find and move a node inside an edge](nesting.en.md).
+
 ## Language constructs
 
 | Section | Syntax and rules |

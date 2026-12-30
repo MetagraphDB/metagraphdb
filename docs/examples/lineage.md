@@ -18,14 +18,10 @@ WRITE {
   CREATE NODE AS margin SET mart = 'margin';
   CREATE NODE AS traffic SET mart = 'traffic';
   CREATE NODE AS visits SET formula = 'visits';
-  CREATE FRAGMENT FOR calc AS f_calc;
-  ADD rule TO f_calc;
-  CREATE FRAGMENT FOR rev AS f_rev;
-  ADD calc TO f_rev;
-  CREATE FRAGMENT FOR margin AS f_margin;
-  ADD calc TO f_margin;
-  CREATE FRAGMENT FOR traffic AS f_traffic;
-  ADD visits TO f_traffic;
+  ADD (calc) >> (rule);
+  ADD (rev) >> (calc);
+  ADD (margin) >> (calc);
+  ADD (traffic) >> (visits);
   RETURN calc, rev, margin, traffic
 }
 ```
@@ -34,9 +30,9 @@ WRITE {
 
 ```text
 FROM NODE AS n WHERE n.formula = 'discount'
-MATCH FRAGMENT f CONTAINING n TRANSITIVELY WITH DEPTH AS d
+MATCH (n) <<{1,2} (container) WITH DEPTH AS d
 WHERE d = 2
-RETURN NODE(f._owner).mart AS mart
+RETURN container.mart AS mart
 ORDER BY mart
 ```
 
