@@ -94,4 +94,4 @@ Explore a few use cases in the [model catalog](docs/systems/README.en.md). Each 
 
 ## Contributing
 
-[How to contribute](CONTRIBUTING.en.md) · [Report a bug](https://github.com/MetagraphDB/metagraphdb/issues/new) · [Release notes](docs/release-5.6.1.en.md) · [Apache 2.0](LICENSE)
+[How to contribute](CONTRIBUTING.en.md) · [Report a bug](https://github.com/MetagraphDB/metagraphdb/issues/new) · [Release notes](docs/release-6.0.0.en.md) · [Apache 2.0](LICENSE)

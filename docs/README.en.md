@@ -1,6 +1,6 @@
 # MetagraphDB documentation
 
-[MetagraphDB 5.6.1](../README.en.md) · [What’s new in 5.6.1](release-5.6.1.en.md) · [Upgrade from 5.5.0](release-5.6.0.en.md) · [MDB Query 0.13](query.en.md) · [gRPC API v2](grpc.en.md) · [Русский](README.md)
+[MetagraphDB 6.0.0](../README.en.md) · [What’s new in 6.0.0](release-6.0.0.en.md) · [Upgrade from 5.5.0](release-5.6.0.en.md) · [MDB Query 0.13](query.en.md) · [gRPC API v2](grpc.en.md) · [Русский](README.md)
 
 ## First steps
 
@@ -29,7 +29,7 @@ Each independent model includes a diagram, synthetic data and queries with resul
 
 [All 23 sections and clause order](query.en.md) · [Command and function index](query-index.en.md)
 
-This branch supports **MDB Query 0.13**. The MetagraphDB 5.6.1 release supports version 0.12. Check the connected server’s version via [Metadata](grpc.en.md).
+MetagraphDB 6.0.0 supports **MDB Query 0.13**. The MetagraphDB 5.6.1 release supports version 0.12. Check the connected server’s version via [Metadata](grpc.en.md).
 
 | Topic | Sections |
 | --- | --- |

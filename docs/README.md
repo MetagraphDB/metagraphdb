@@ -1,6 +1,6 @@
 # Документация MetagraphDB
 
-[MetagraphDB 5.6.1](../README.md) · [Новое в 5.6.1](release-5.6.1.md) · [Обновление с 5.5.0](release-5.6.0.md) · [MDB Query 0.13](query.md) · [gRPC API v2](grpc.md) · [English](README.en.md)
+[MetagraphDB 6.0.0](../README.md) · [Новое в 6.0.0](release-6.0.0.md) · [Обновление с 5.5.0](release-5.6.0.md) · [MDB Query 0.13](query.md) · [gRPC API v2](grpc.md) · [English](README.en.md)
 
 ## Первые шаги
 
@@ -29,7 +29,7 @@
 
 [Все 23 раздела и порядок конструкций](query.md) · [Алфавитный указатель команд и функций](query-index.md)
 
-В этой ветке доступен **MDB Query 0.13**. Релиз MetagraphDB 5.6.1 поддерживает версию 0.12. Версию языка подключённого сервера можно проверить через [Metadata](grpc.md).
+В MetagraphDB 6.0.0 доступен **MDB Query 0.13**. Релиз MetagraphDB 5.6.1 поддерживает версию 0.12. Версию языка подключённого сервера можно проверить через [Metadata](grpc.md).
 
 | Тема | Разделы справочника |
 | --- | --- |

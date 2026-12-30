@@ -49,7 +49,7 @@ You can copy a complete example query as written. Any JSON preceding it supplies
 
 The read examples use the [route graph](model.en.md#create-a-route-in-one-transaction). To reproduce the exact IDs, [start the server from source and open Workspace](getting-started.en.md) with a fresh database and `machine_id = 1`. Run **one** route creation block from the data model chapter. The demo database contains different data. For examples that modify the graph or catalog, follow the prerequisites at the start of the relevant section.
 
-Nesting operators require MDB Query 0.13 or later. MetagraphDB 5.6.1 supports 0.12. [Metadata](grpc.en.md) reports the language version. [Access control commands](query-access.en.md) are available when RBAC is enabled.
+Nesting operators are available from MetagraphDB 6.0.0 (MDB Query 0.13). MetagraphDB 5.6.1 supports 0.12. [Metadata](grpc.en.md) reports the language version. [Access control commands](query-access.en.md) are available when RBAC is enabled.
 
 ## Query text
 
