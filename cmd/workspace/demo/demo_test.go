@@ -49,7 +49,7 @@ func TestShopDemoQueries(t *testing.T) {
 			}
 			query(string(seed))
 
-			readme, examples := demoExamples(t, "README"+tc.suffix+".md", 2)
+			readme, examples := demoExamples(t, "README"+tc.suffix+".md", 5)
 			payment, details := demoExamples(t, "docs/payment"+tc.suffix+".md", 3)
 			const scan = "FROM METAGRAPH AS x RETURN x"
 			if !strings.Contains(readme, "`"+scan+"`") {
@@ -73,7 +73,31 @@ func TestShopDemoQueries(t *testing.T) {
 				t.Fatal("missing shop, bank or payment in the demo graph")
 			}
 
-			checkDemoTables(t, readme, query(examples[0]), query(examples[1]))
+			steps := query(examples[0])
+			bankOwner := query(examples[1])
+			if !slices.Equal(bankOwner.Columns, []string{"operation"}) || len(bankOwner.Rows) != 1 ||
+				bankOwner.Rows[0].Values[0].GetStringValue() != tc.payment ||
+				!strings.Contains(readme, "operation = "+tc.payment) {
+				t.Fatalf("bank owner differs from README: %v", bankOwner)
+			}
+			checkDemoTables(t, readme, query(examples[2]), steps)
+
+			created := query(examples[3])
+			if !slices.Equal(created.Columns, []string{"eventId"}) || len(created.Rows) != 1 ||
+				created.Rows[0].Values[0].GetGraphIdText() == "" {
+				t.Fatalf("expected the new event ID: %v", created)
+			}
+			levels := query(examples[4])
+			if !slices.Equal(levels.Columns, []string{"operation", "depth"}) || len(levels.Rows) != 2 {
+				t.Fatalf("nested owners: %v", levels)
+			}
+			for i, name := range []string{"Pack", "Delivery"} {
+				values := levels.Rows[i].Values
+				if len(values) != 2 || values[0].GetStringValue() != name || values[1].GetInteger() != int64(i+1) ||
+					!strings.Contains(readme, fmt.Sprintf("| %s | %d |", name, i+1)) {
+					t.Fatalf("unexpected owner at depth %d: %v", i+1, values)
+				}
+			}
 			checkDemoTables(t, payment, query(details[0]), query(details[1]))
 
 			// The two fragments share the same bank. Their order is unspecified.
