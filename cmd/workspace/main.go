@@ -57,7 +57,7 @@ func routes(addr, target string, readOnly bool) http.Handler {
 	mux.Handle("GET /", http.FileServer(http.FS(ui)))
 	mux.HandleFunc("GET /config", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"connection": target, "readOnly": readOnly})
+		json.NewEncoder(w).Encode(map[string]any{"connection": target, "readOnly": readOnly, "tls": os.Getenv("MDB_WORKSPACE_TLS") == "true"})
 	})
 	mux.HandleFunc("POST /connect", gateway(target, true, readOnly))
 	mux.HandleFunc("POST /query", gateway(target, false, readOnly))

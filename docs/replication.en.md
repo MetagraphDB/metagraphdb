@@ -65,7 +65,7 @@ replication:
 - Include the DNS name or IP from `master_address` in the server certificate SAN. The primary certificate needs server authentication and the replica certificate needs client authentication. Prepare a server certificate before promotion.
 - Match `cluster_id`, `epoch`, `machine_id`, layout and key encoding across nodes. Give each process a unique persistent `instance_id`. GraphIDs remain unchanged.
 - Environment variables such as `MDB_REPLICATION_MASTER_ADDRESS` override YAML. Only `async` mode is supported. An empty role keeps a regular database standalone.
-- Build with `go build -o build/out ./cmd`. Run `./build/out -config master.yaml` on the primary and `./build/out -config slave.yaml` on replicas. The replication port defaults to 9001.
+- Build with `docker build -t metagraphdb:local .`. Give each node a separate data volume and mount configuration, certificates and keys read-only. Pass `-config /etc/metagraphdb/master.yaml` or `-config /etc/metagraphdb/slave.yaml` to the server. Check image overrides in `MDB_*`. The supplied Compose file runs one server. For a cluster, allow mTLS between members on the replication port, default `9001`.
 
 ## Local status check
 

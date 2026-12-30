@@ -4,127 +4,55 @@
 
 MetagraphDB stores graphs inside nodes and directed edges. For example, a payment connects a billing service to a bank. Inside that edge you can model card verification and measure how long it takes. Both levels share the same bank node.
 
-[Quick start](#quick-start) · [MDB Query 0.13](#mdb-query) · [Documentation](docs/README.en.md) · [Release notes](docs/release-6.0.0.en.md) · [Русский](README.md)
+[Deploy with Docker](#docker-compose) · [MDB Query 0.13](#mdb-query) · [Documentation](docs/README.en.md) · [Release notes](docs/release-6.0.0.en.md) · [Русский](README.md)
 
 > **Upgrading from 5.x?** [Test recovery from backup](docs/upgrade-6.en.md) first. Once the first `UNIQUE` index is built, a 5.x server cannot open the data directory.
 
-## Quick start
+## Docker Compose
 
-With Git and Go 1.22.9 installed, start the demo server with the [shop graph](cmd/workspace/demo/demo.en.mdb) preloaded.
+Deploy the server and Workspace on one host with Git, Docker Compose v2 and OpenSSL 1.1.1 or later. Docker builds both images from this repository. The database starts with an empty graph and stores data in a named volume.
 
-```bash
+```sh
 git clone https://github.com/MetagraphDB/metagraphdb.git
 cd metagraphdb
-go run ./cmd/workspace/demo -lang en
+sh deploy/init.sh
+docker compose up -d --build --wait
+docker compose ps
 ```
 
-In a second terminal, start Workspace from the `metagraphdb` directory.
+1. Open [Workspace](http://localhost:3000/?lang=en) on the host or through an SSH tunnel. Select **Sign in…** for `metagraphdb:8000`. Leave TLS enabled.
+2. Sign in as `admin` in the `public` domain with the password in `.metagraphdb/admin-password`. Save it in a password manager. Give your application a [separate account](docs/domain-rules.en.md).
+3. Run `SHOW CURRENT USER` in the editor. Expect `admin`. Then run the following query with **Ctrl+Enter**.
 
-```bash
-go run ./cmd/workspace -connection 127.0.0.1:8011
+```text
+FROM NODE AS n RETURN COUNT(*) AS nodes
 ```
 
-Open [localhost:3000](http://localhost:3000/?lang=en). Run the [queries](#mdb-query) one at a time with `Ctrl+Enter`. Restarting the demo server resets the graph.
+A new volume returns `nodes = 0`. Use `docker compose up -d` to restart the deployment. Reuse the existing keys. Running `docker compose down -v` deletes the data.
 
-[Start your own database](docs/getting-started.en.md) · [Docker](docs/getting-started.en.md#docker) · [Server configuration](docs/configuration.en.md)
+The server accepts gRPC within the Docker network. Workspace serves HTTP only on `127.0.0.1:3000`. Configure HTTPS and access controls before allowing external access. See [connections and maintenance](docs/getting-started.en.md) and [backups](docs/operations.en.md#backup-and-recovery).
 
 ## MDB Query
 
-Run these queries in the shop database. Parentheses identify nodes and brackets identify edges.
-
-| Goal | Pattern | Meaning |
-| --- | --- | --- |
-| Find members | `[payment] >> [step]` | An edge inside the payment |
-| Find owners | `(bank) << [payment]` | Edges that contain the bank |
-| Find neighbors | `(a)-[e]->(b)` | A connection between two nodes |
-
-### What the payment contains
-
-**How long did card verification take?**
+Parentheses identify nodes and brackets identify edges. Use `>>` to list members and `<<` to find owners. This query returns the operations inside each payment.
 
 ```text
-FROM EDGE AS payment
-WHERE payment.name = 'payment'
+FROM EDGE AS payment WHERE payment.name = 'payment'
 MATCH [payment] >> [step]
 RETURN payment.latency_ms AS payment_ms,
        step.name AS operation,
        step.latency_ms AS step_ms
 ```
 
-| payment_ms | operation | step_ms |
-| ---: | --- | ---: |
-| 84 | verify | 41 |
+An empty graph returns no rows. In the [payment model](docs/payment.en.md), verification takes 41 ms out of 84 ms. Run write examples in a [separate database](docs/getting-started.en.md#fresh-database).
 
-### Which edge contains the bank
+| Task | Pattern |
+| --- | --- |
+| Find edges that contain the bank | `MATCH (bank) << [payment]` |
+| Find nodes one to three levels down | `MATCH [payment] >>{1,3} (n) WITH DEPTH AS d` |
+| Retrieve both endpoints | `MATCH (a)-[payment]->(b)` |
 
-```text
-FROM NODE AS bank WHERE bank.name = 'Bank'
-MATCH (bank) << [payment]
-RETURN payment.name AS operation
-```
-
-Expect one row with `operation = payment`. Change `[payment]` to `(payment)` to see the owner node, Shop. Bank is also an endpoint of the payment edge. You define the connection and the membership independently.
-
-### Two paths from the API to the bank
-
-<p align="center">
-  <img src="docs/brand/shop.en.png" width="560" alt="One path runs from the API through Orders and Billing to the bank. The other enters the queue and database inside Orders, crosses the audit edge to Verification inside the payment edge, and reaches the same bank. The shop and Orders share the stock node.">
-</p>
-
-Follow directed edges to find both paths, including the audit edge from the orders database to verification inside the payment.
-
-```text
-FROM NODE AS api WHERE api.name = 'API'
-MATCH p = ACYCLIC (api)-->{1,4}(bank)
-WHERE bank.name = 'Bank'
-RETURN LENGTH(p) AS hops,
-       MAP(id IN NODES(p) | NODE(id).name) AS route
-ORDER BY hops
-```
-
-| hops | route |
-| ---: | --- |
-| 3 | API → Orders → Billing → Bank |
-| 4 | API → Queue → Orders DB → Verification → Bank |
-
-## Create an edge inside another edge
-
-Run this block once in the sample database. It creates a packing step inside a delivery and a `Packed` event inside that step.
-
-```text
-WRITE {
-  CREATE NODE AS store SET name = 'Warehouse';
-  CREATE NODE AS buyer SET name = 'Buyer';
-  CREATE EDGE FROM store TO buyer AS delivery SET name = 'Delivery';
-  CREATE EDGE FROM store TO buyer IN delivery AS pack SET name = 'Pack';
-  CREATE NODE IN pack AS event SET name = 'Packed';
-  RETURN event._id AS eventId
-}
-```
-
-Save the returned `eventId`. The next query goes up one or two levels from the event to its owners.
-
-```text
-FROM NODE AS event WHERE event.name = 'Packed'
-MATCH (event) <<{1,2} [owner] WITH DEPTH AS d
-RETURN owner.name AS operation, d AS depth
-ORDER BY depth
-```
-
-| operation | depth |
-| --- | ---: |
-| Pack | 1 |
-| Delivery | 2 |
-
-Try [moving a node between levels](docs/nesting.en.md) in a separate empty database. Use [fragments](docs/fragments.en.md) to compare member sets or count distinct paths to the same internal graph.
-
-## Workspace
-
-Open the [demo database](#quick-start) in [Workspace](docs/workspace.en.md) and run `FROM METAGRAPH AS x RETURN x`. Select **Intersections** to see why Stock belongs to both Shop and Orders. Use **Graph view** to switch between rectangular and circular fragments.
-
-Open connections and domains in separate tabs. Choose **Read-only** in a connection’s context menu to protect its tabs. A lock marks each protected tab. Select rows in the table to graph just those results.
-
-![Workspace showing the shop graph with Orders and payment expanded. Stock and Bank each appear once.](docs/workspace.en.png)
+[Write and move members](docs/nesting.en.md) · [Data model](docs/model.en.md) · [Workspace](docs/workspace.en.md)
 
 ## Writes, access and replication
 

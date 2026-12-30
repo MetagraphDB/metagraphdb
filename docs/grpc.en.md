@@ -11,6 +11,8 @@
 
 In 6.0.0, `Metadata` returns `api_version = 2` and `query_language_version = 0.13`. Check the language version before sending [`>>` or `<<`](nesting.en.md). Clients that still use `Dump` need to [migrate to Query](release-5.6.0.en.md#client-compatibility).
 
+In [Docker Compose](getting-started.en.md#docker), gRPC is available only inside the `database` network at `metagraphdb:8000` with TLS. The `localhost:8001` commands below assume a separate server configured with that address.
+
 ## Protected calls
 
 With [RBAC enabled](domain-rules.en.md), both methods require exactly one `authorization` value. Use TLS by default. For a local server with `MDB_SECURITY_TLS_ENABLED=false`, pass `-plaintext` to grpcurl. This sends passwords and tokens in plaintext. Use `Basic <base64(username:password)>` for a user and `Bearer name:token` for a service account. The `metagraph-domain` metadata entry selects one domain per call. If you omit the header, the server uses the account’s default domain, which is `public` unless configured otherwise. The caller needs USAGE on the selected domain.

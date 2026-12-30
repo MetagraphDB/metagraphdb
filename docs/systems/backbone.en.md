@@ -8,7 +8,7 @@ The operator tracks 1,000 pairs of primary and backup circuits. Each circuit own
 
 ## 1. Create the hub and three crossings
 
-Start a fresh [demo](../payment.en.md). Run this query in Workspace.
+Open a [separate empty database](../getting-started.en.md#fresh-database) in Workspace. Run each write block once and each read separately. Use Python 3 with the standard library to generate the input data.
 
 ```text
 WRITE {
@@ -28,7 +28,7 @@ Replace `hub, bridge, tunnel, rail` with the four returned GraphIDs in column or
 ```python
 import json
 
-hub, bridge, tunnel, rail = 'node-12:1', 'node-13:1', 'node-14:1', 'node-15:1'
+hub, bridge, tunnel, rail = 'node-1:1', 'node-2:1', 'node-3:1', 'node-4:1'
 pairs = [(bridge, bridge), (bridge, tunnel), (rail, bridge), (rail, tunnel)]
 columns = [{"name": "code", "type": "QUERY_INPUT_TYPE_STRING"}]
 columns += [{"name": k, "type": "QUERY_INPUT_TYPE_GRAPH_ID"}
@@ -105,6 +105,6 @@ LIMIT 5
 | city-0012 | 2 |
 | city-0016 | 2 |
 
-**Check a different plan.** Restart the demo. In `pairs`, replace the first pair `(bridge, bridge)` with `(bridge, rail)`. The 250 backup cables now use the rail crossing. The count should be zero and the list empty.
+**Check a different plan.** Repeat in a separate empty database. In `pairs`, replace the first pair `(bridge, bridge)` with `(bridge, rail)`. The 250 backup cables now use the rail crossing. The count should be zero and the list empty.
 
 [All models](README.en.md) · [Fragments and nesting](../fragments.en.md) · [MDB Query](../query.en.md)

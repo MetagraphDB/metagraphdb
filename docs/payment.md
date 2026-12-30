@@ -2,29 +2,103 @@
 
 [MetagraphDB](../README.md) · [Примеры](examples/README.md) · [English](payment.en.md)
 
-## Запуск
+В графе магазина ребро «платёж» ведёт от сервиса «Оплата» к банку. Раскройте ребро, чтобы увидеть вызов от сервиса «Проверка» к тому же банку. Затем найдите все фрагменты, в которые входит банк.
 
-Понадобятся Git и Go 1.22.9. Склонируйте репозиторий и запустите демосервер. Если у вас уже есть исходники, выполните только последнюю команду из корня проекта.
+## Загрузка данных
 
-```bash
-git clone https://github.com/MetagraphDB/metagraphdb.git
-cd metagraphdb
-go run ./cmd/workspace/demo
+Выполните блок один раз в [отдельной пустой базе](getting-started.md#новая-база). В [Workspace](http://localhost:3000/?lang=ru) вставьте запрос в редактор и нажмите **Ctrl+Enter**. Состав и связи сохраняются после перезапуска.
+
+<details>
+<summary>Создать граф магазина</summary>
+
+```text
+WRITE {
+  CREATE NODE AS shop;
+  CREATE NODE IN shop AS client;
+  CREATE NODE IN shop AS gateway;
+  CREATE NODE IN shop AS catalog;
+  CREATE NODE IN shop AS orders;
+  CREATE NODE IN shop AS stock;
+  CREATE NODE IN shop AS payment;
+  CREATE NODE IN shop AS bank;
+  CREATE NODE IN orders AS queue;
+  CREATE NODE IN orders AS storage;
+  CREATE NODE AS checkcard;
+  UPDATE shop SET kind = 'Магазин';
+  UPDATE shop SET name = 'Магазин';
+  UPDATE client SET name = 'Покупатель';
+  UPDATE client SET kind = 'Клиент';
+  UPDATE gateway SET name = 'API';
+  UPDATE gateway SET kind = 'Шлюз';
+  UPDATE catalog SET name = 'Каталог';
+  UPDATE catalog SET kind = 'Сервис';
+  UPDATE orders SET name = 'Заказы';
+  UPDATE orders SET kind = 'Сервис';
+  UPDATE orders SET team = 'Commerce';
+  UPDATE orders SET replicas = 3;
+  UPDATE stock SET name = 'Склад';
+  UPDATE stock SET kind = 'Хранилище';
+  UPDATE payment SET name = 'Оплата';
+  UPDATE payment SET kind = 'Сервис';
+  UPDATE bank SET name = 'Банк';
+  UPDATE bank SET kind = 'Партнёр';
+  UPDATE queue SET name = 'Очередь';
+  UPDATE queue SET kind = 'Шлюз';
+  UPDATE storage SET name = 'Заказы БД';
+  UPDATE storage SET kind = 'Хранилище';
+  UPDATE checkcard SET name = 'Проверка';
+  UPDATE checkcard SET kind = 'Сервис';
+
+  CREATE EDGE FROM client TO gateway IN shop AS request;
+  CREATE EDGE FROM gateway TO catalog IN shop AS list;
+  CREATE EDGE FROM gateway TO orders IN shop AS createOrder;
+  CREATE EDGE FROM catalog TO stock IN shop AS lookup;
+  CREATE EDGE FROM orders TO stock IN shop AS reserve;
+  CREATE EDGE FROM orders TO payment IN shop AS pay;
+  CREATE EDGE FROM payment TO bank IN shop AS auth;
+  CREATE EDGE FROM queue TO storage IN orders AS save;
+  CREATE EDGE FROM storage TO stock IN orders AS syncStock;
+  CREATE EDGE FROM checkcard TO bank IN auth AS verify;
+  CREATE EDGE FROM storage TO checkcard AS audit;
+  CREATE EDGE FROM gateway TO queue IN orders AS publish;
+  UPDATE audit SET latency_ms = 0;
+  UPDATE audit SET name = 'аудит';
+  UPDATE publish SET latency_ms = 18;
+  UPDATE publish SET name = 'передача';
+  UPDATE request SET latency_ms = 12;
+  UPDATE request SET name = 'запрос';
+  UPDATE list SET latency_ms = 7;
+  UPDATE list SET name = 'поиск';
+  UPDATE createOrder SET latency_ms = 24;
+  UPDATE createOrder SET name = 'создание';
+  UPDATE lookup SET latency_ms = 11;
+  UPDATE lookup SET name = 'остатки';
+  UPDATE reserve SET latency_ms = 36;
+  UPDATE reserve SET name = 'резерв';
+  UPDATE pay SET latency_ms = 16;
+  UPDATE pay SET name = 'счёт';
+  UPDATE auth SET latency_ms = 84;
+  UPDATE auth SET name = 'платёж';
+  UPDATE save SET latency_ms = 5;
+  UPDATE save SET name = 'запись';
+  UPDATE syncStock SET latency_ms = 10;
+  UPDATE syncStock SET name = 'сверка';
+  UPDATE verify SET latency_ms = 41;
+  UPDATE verify SET name = 'проверка';
+
+  ADD (orders) >> (stock);
+  ADD [auth] >> (checkcard);
+  ADD [auth] >> (bank);
+}
 ```
 
-Во втором терминале перейдите в каталог `metagraphdb` и запустите Workspace.
+</details>
 
-```bash
-go run ./cmd/workspace -connection localhost:8011
-```
-
-Откройте [localhost:3000](http://localhost:3000/?lang=ru). Граф магазина уже загружен. Вставляйте запросы в редактор по одному и нажимайте Ctrl+Enter. Для этого примера запись не нужна.
-
-Демосервер хранит данные во временном каталоге. Чтобы начать заново, остановите его в первом терминале с помощью Ctrl+C и запустите снова. Обновление страницы в браузере данные сохраняет.
+Для просмотра связей выполните `FROM METAGRAPH AS x RETURN x` и выберите **Граф** над результатом. Чтобы сверить строки следующих запросов, переключитесь на **Таблица**.
 
 ## От API до банка
 
-В демобазе есть два пути от API до банка. Запрос ищет [пути без повторения узлов](query-paths.md#acyclic) длиной до четырёх рёбер. `NODES(p)` возвращает идентификаторы узлов в порядке обхода, а `MAP` заменяет их именами.
+В графе магазина есть два пути от API до банка. Запрос ищет [пути без повторения узлов](query-paths.md#acyclic) длиной до четырёх рёбер. `NODES(p)` возвращает идентификаторы узлов в порядке обхода, а `MAP` заменяет их именами.
 
 ```text
 FROM NODE AS api WHERE api.name = 'API'
@@ -42,11 +116,11 @@ ORDER BY hops
 
 **Как путь пересекает границы фрагментов.** Ребро «передача» ведёт от API магазина к очереди внутри узла «Заказы». Из очереди ребро «запись» ведёт в базу заказов. Ребро «аудит» связывает эту базу с сервисом «Проверка» внутри ребра «платёж». Сервис обращается к тому же банку, что и «Оплата».
 
-В [демоданных](../cmd/workspace/demo/demo.mdb) ребро «аудит» создано между узлами разных фрагментов. Само ребро не входит ни в один из них. Обычный обход находит оба пути. Если ограничить поиск прямыми участниками фрагмента «Магазин» с помощью [`IN FRAGMENT`](fragments.md#поиск-внутри-фрагмента), останется только путь через «Заказы» и «Оплату».
+В этом графе ребро «аудит» создано между узлами разных фрагментов. Само ребро не входит ни в один из них. Обычный обход находит оба пути. Если ограничить поиск прямыми участниками фрагмента «Магазин» с помощью [`IN FRAGMENT`](fragments.md#поиск-внутри-фрагмента), останется только путь через «Заказы» и «Оплату».
 
 ## Внутри ребра
 
-В Workspace выполните запрос «Вся структура». Внутри узла «Магазин» найдите ребро «платёж» между «Оплатой» и «Банком». Внутри появится связь от сервиса «Проверка» к банку.
+Выполните `FROM METAGRAPH AS x RETURN x`. Если «Магазин» свёрнут, нажмите на него правой кнопкой и выберите **Раскрыть фрагмент**. Так же раскройте ребро «платёж» между «Оплатой» и «Банком». Внутри вы увидите вызов от «Проверки» к банку. Получите задержки отдельным запросом.
 
 ```text
 FROM EDGE AS payment WHERE payment.name = 'платёж'
@@ -59,7 +133,7 @@ RETURN payment.latency_ms AS payment_ms,
 | ---: | --- | ---: |
 | 84 | проверка | 41 |
 
-В MDB Query 0.13 шаблон `[payment] >> [step]` выбирает рёбра непосредственно внутри ребра платежа. Задержки взяты из [демоданных](../cmd/workspace/demo/demo.mdb).
+`[payment] >> [step]` выбирает рёбра внутри платежа. Обе задержки заданы в миллисекундах.
 
 ## Принадлежность банка
 
@@ -76,7 +150,3 @@ RETURN payment._id AS owner, bank._id AS bank_id
 ```
 
 В двух строках совпадает `bank_id`, а `owner` различается. В одном случае граф принадлежит узлу магазина, в другом — ребру платежа.
-
-## Что попробовать дальше
-
-[Выберите модель](systems/README.md) или [короткий пример](examples/README.md). Их можно выполнять в той же демобазе. Для каждого примера выполните блок `WRITE` один раз. При повторной записи появятся новые объекты и число строк в ответе может измениться.

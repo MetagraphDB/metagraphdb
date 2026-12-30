@@ -4,16 +4,20 @@
 
 The server reads [config.yaml](../config.yaml) in the working directory or the file supplied with `-config`. Environment variables override YAML. Prefix the uppercase key with `MDB_` and replace periods with underscores.
 
-```bash
-MDB_SYSTEM_PORT=18001 MDB_SYSTEM_PEBBLE_DIRPATH=./data/example \
-  MDB_LOGGING_LEVEL=info ./build/out -config config.yaml
+In [Docker Compose](getting-started.en.md#docker) both services use `metagraphdb:8000`. Set server options in `compose.override.yaml` next to `compose.yaml`. This example enables informational logging.
+
+```yaml
+services:
+  metagraphdb:
+    environment:
+      MDB_LOGGING_LEVEL: info
 ```
 
-Connect Workspace to `localhost:18001` for this process. Supply an explicit address if the working directories differ.
+Apply changes with `docker compose up -d --wait` and check `docker compose logs --tail 30 metagraphdb`. The image does not include the repository’s `config.yaml` by default.
 
 ## Access
 
-Set `MDB_SECURITY_ENABLED=true` to enable RBAC without YAML. TLS defaults to on with RBAC. See [security variables and fields](domain-rules.en.md#server-configuration) and [first local sign-in](domain-rules.en.md#running-locally-without-certificates). Store users, service accounts, roles and assignments in the catalog or separate YAML files across directories. JSON rules support `file` and `combined` modes.
+Set `MDB_SECURITY_ENABLED=true` to enable RBAC without YAML. TLS defaults to on with RBAC. See [security variables and fields](domain-rules.en.md#server-configuration) and [first local sign-in](domain-rules.en.md#sign-in-with-docker-compose). Store users, service accounts, roles and assignments in the catalog or separate YAML files across directories. JSON rules support `file` and `combined` modes.
 
 ## System and logging
 

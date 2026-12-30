@@ -926,7 +926,7 @@ async function init() {
   if (offline) {
     settings = { readOnly: true };
     document.body.classList.add("collapsed");
-    return openSession({ p: profile({ address: "demo:1", name: tr("Снимок") }) });
+    return openSession({ p: profile({ address: "snapshot.invalid:1", name: tr("Снимок") }) });
   }
   const config = await fetch("/config");
   if (!config.ok) throw Error(tr("Настройки Workspace недоступны"));
@@ -945,9 +945,9 @@ async function init() {
   const supplied = url.get("connection");
   let p;
   try {
-    p = profile({ address: supplied || settings.connection, tls: false });
+    p = profile({ address: supplied || settings.connection, tls: settings.tls === true });
   } catch {
-    p = profile({ address: settings.connection, tls: false });
+    p = profile({ address: settings.connection, tls: settings.tls === true });
     edit();
     $("feedback").textContent = tr("Проверьте адрес из ссылки.");
   }

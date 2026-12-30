@@ -70,8 +70,8 @@ test("each guide links to its translation and uses its own language for navigati
   }
 });
 
-test("translations preserve the demo graph and MDB Query grammar", () => {
-  const seed = (lang) => read("cmd/workspace/demo/demo" + lang + ".mdb");
+test("translations preserve the payment graph and MDB Query grammar", () => {
+  const seed = (lang) => read("docs/payment" + lang + ".md").split("```text")[1].split("```")[0];
   const structure = (text) => text.replace(/(SET (?:name|kind) = )'[^']*'/g, "$1''");
   assert.equal(structure(seed(".en")), structure(seed("")));
   assert.doesNotMatch(seed(".en"), /\p{Script=Cyrillic}/u);
@@ -94,6 +94,6 @@ test("Workspace strings and localized examples have English labels", () => {
     if (!["Язык / Language", "Русский"].includes(text)) assert.ok(labels[text], text);
   }
   for (const name of ["Банк", "Хранилище", "Сервис"]) {
-    assert.ok(read("cmd/workspace/demo/demo.en.mdb").includes("'" + labels[name] + "'"), name);
+    assert.ok(read("docs/payment.en.md").includes("'" + labels[name] + "'"), name);
   }
 });

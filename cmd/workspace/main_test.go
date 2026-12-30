@@ -60,6 +60,7 @@ const addr = "127.0.0.1:3000"
 const read = "FROM NODE AS n RETURN n"
 
 func TestWorkspaceConnections(t *testing.T) {
+	t.Setenv("MDB_WORKSPACE_TLS", "true")
 	a, b := &testDB{name: "first"}, &testDB{name: "second"}
 	first, second := startDB(t, a), startDB(t, b)
 	handler := routes(addr, first, false)
@@ -68,7 +69,7 @@ func TestWorkspaceConnections(t *testing.T) {
 	res := httptest.NewRecorder()
 	handler.ServeHTTP(res, req)
 	var cfg map[string]any
-	if err := json.Unmarshal(res.Body.Bytes(), &cfg); err != nil || cfg["connection"] != first {
+	if err := json.Unmarshal(res.Body.Bytes(), &cfg); err != nil || cfg["connection"] != first || cfg["tls"] != true {
 		t.Fatal(res.Body.String())
 	}
 	for _, tc := range []struct{ path, target, want string }{

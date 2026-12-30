@@ -4,6 +4,8 @@
 
 Use the Go version in [go.mod](../go.mod) to build the server and Workspace. The visualization tests require Node.js with `node:test`.
 
+For deployment use [Docker Compose](getting-started.en.md). The following commands are for development and testing.
+
 ```bash
 go build -o build/out ./cmd
 go build -o build/workspace ./cmd/workspace

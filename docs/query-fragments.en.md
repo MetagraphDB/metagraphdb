@@ -86,7 +86,7 @@ RETURN HAS_FRAGMENT_CYCLE(f) AS cyclic, FRAGMENT_CYCLE(f) AS cycle
 
 **Result** — `cyclic = false, cycle = []`.
 
-In the sample database, create a cycle, then remove the membership you added.
+In an isolated database containing the route data, create a cycle, then remove the membership you added.
 
 ```text
 WRITE { ADD NODE('node-1:1') TO FRAGMENT('fragment-4:1'); }

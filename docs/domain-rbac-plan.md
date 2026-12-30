@@ -14,7 +14,6 @@
 | Запись и каталог | Проверки типизированного создания, отката при запрете второго изменения, чужих каскадов, одинаковых имён, вызовов функций и VIEW. Повторное открытие базы и чтение реплики без защиты. |
 
 ```bash
-go build -o build/out ./cmd
 go test ./...
 go test -race ./lib/config ./lib/security ./service/metadb -run 'Test(Security|FileSecurity|MergeRules|RejectInvalidFiles|Domain|Bootstrap|EdgeProjection)'
 go test ./service/metadb -run '^$' -bench BenchmarkSecurityProjection -benchmem

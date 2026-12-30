@@ -8,7 +8,7 @@ A customer record groups two system IDs. The query follows a CRM ID to its paren
 
 ### 1. Sample data
 
-Run this block once in the demo database.
+Open a [separate empty database](../getting-started.en.md#fresh-database) in Workspace. Run the write block once.
 
 ```text
 WRITE {

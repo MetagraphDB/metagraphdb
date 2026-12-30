@@ -46,7 +46,7 @@ func postQuery(t *testing.T, handler http.Handler, text, params, mode string, wa
 }
 
 func TestConnectionReadOnly(t *testing.T) {
-	db := &testDB{name: "demo"}
+	db := &testDB{name: "orders"}
 	target := startDB(t, db)
 	handler := routes(addr, target, false)
 	const text = "// comment\n wRiTe { CREATE NODE AS n; }"

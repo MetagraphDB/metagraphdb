@@ -1,6 +1,6 @@
 # Каталог моделей MetagraphDB
 
-[На главную](../../README.md) · [Запустить демобазу](../payment.md) · [Короткие примеры MDB Query](../examples/README.md) · [English](README.en.md)
+[На главную](../../README.md) · [Запуск в Docker](../getting-started.md) · [Короткие примеры MDB Query](../examples/README.md) · [English](README.en.md)
 
 На странице каждой модели есть схема, синтетические данные и запросы с ожидаемыми результатами. Для загрузки больших наборов понадобится Python 3.
 

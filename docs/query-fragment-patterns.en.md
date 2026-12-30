@@ -145,7 +145,7 @@ RETURN a.name ORDER BY a._id
 
 The compiler checks type names against the [catalog](query-types.en.md). Nodes require node types and edges require edge types. An unknown type or the wrong object kind causes a compilation error. The search checks the assignment for an explicit type and evaluates the condition for a computed type.
 
-Run each definition separately in the sample database. Declaring a computed type validates existing data.
+Run each definition separately in an isolated database containing the route data. Declaring a computed type validates existing data.
 
 ```text
 CREATE TYPE City ON NODE AS n WHERE n.name IN ('Moscow','Kazan','Nizhny Novgorod')
@@ -168,7 +168,7 @@ RETURN f._id
 
 **Result** — `_id = fragment-1:1`.
 
-To continue with the original sample dataset, drop both definitions in separate commands. The nodes and edges remain.
+To restore the original route graph, drop both definitions in separate commands. The nodes and edges remain.
 
 ```text
 DROP TYPE Leg

@@ -1,6 +1,6 @@
 # MetagraphDB model catalog
 
-[Home](../../README.en.md) · [Start the demo](../payment.en.md) · [Short MDB Query examples](../examples/README.en.md) · [Русский](README.md)
+[Home](../../README.en.md) · [Deploy with Docker](../getting-started.en.md) · [Short MDB Query examples](../examples/README.en.md) · [Русский](README.md)
 
 Each model includes a diagram, synthetic data and queries with expected results. The larger datasets use Python 3 to generate input for Workspace.
 

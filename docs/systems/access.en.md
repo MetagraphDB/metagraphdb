@@ -12,7 +12,7 @@ The application recalculates effective permissions after a policy change. The [d
 
 ## Load the data
 
-Use a fresh [demo and Workspace](../payment.en.md#start-the-demo) and Python 3 with the standard library. This example uses synthetic data and runs independently.
+Open a [separate empty database](../getting-started.en.md#fresh-database) in Workspace. Run each write block once and each read separately. Use Python 3 with the standard library to generate the input data.
 
 <details>
 <summary>Load the graph</summary>
@@ -32,7 +32,7 @@ Copy `id_0` and `id_1` to `ids` in that order. Run the Python 3 script and paste
 ```python
 import json
 
-ids = ["node-12:1", "node-13:1"]
+ids = ["node-1:1", "node-2:1"]
 names = "engineer squad role logs policy".split()
 prefixes = "user team reader logs rule".split()
 cols = [{"name": k, "type": "QUERY_INPUT_TYPE_STRING"} for k in names]
@@ -45,7 +45,7 @@ for i in range(1000):
 print(json.dumps({"projects": {"rowBatch": {"columns": cols, "rows": rows}}}))
 ```
 
-Run this [batch write](../write.en.md#batch-writes) once. Expect 1,000 rows. Clear the parameters field. To reload, restart the demo and repeat from the first block. Repeating the write in the same database creates duplicates.
+Run the [batch write](../write.en.md#batch-writes) once. Expect 1,000 rows. Clear the parameters. Repeating the write in the same database creates duplicates.
 
 ```text
 WRITE FOR r IN $projects {

@@ -1,0 +1,73 @@
+services:
+  metagraphdb:
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 1m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [database]
+    volumes:
+      - data:/var/lib/metagraphdb
+    environment:
+      MDB_SYSTEM_HOST: 0.0.0.0
+      MDB_SYSTEM_CLEAR_ON_START: "false"
+      MDB_SECURITY_ENABLED: "true"
+      MDB_SECURITY_TLS_ENABLED: "true"
+      MDB_SECURITY_CERT_FILE: /run/secrets/server.crt
+      MDB_SECURITY_KEY_FILE: /run/secrets/server.key
+    secrets:
+      - server.crt
+      - server.key
+      - admin-password
+    # Keep the initial password out of the image, command line and Compose config.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        MDB_ADMIN_PASSWORD="$$(cat /run/secrets/admin-password)"
+        test -n "$$MDB_ADMIN_PASSWORD"
+        export MDB_ADMIN_PASSWORD
+        exec /app/run/main "$$@"
+      - metagraphdb
+    healthcheck:
+      test: ["CMD-SHELL", "nc -w 2 127.0.0.1 8000 </dev/null >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+  workspace:
+    build:
+      context: .
+      dockerfile: cmd/workspace/Dockerfile
+    depends_on:
+      metagraphdb:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [default, database]
+    command: ["-port", "${MDB_WORKSPACE_PORT:-3000}"]
+    ports:
+      - "127.0.0.1:${MDB_WORKSPACE_PORT:-3000}:${MDB_WORKSPACE_PORT:-3000}"
+    environment:
+      MDB_WORKSPACE_CONNECTION: metagraphdb:8000
+      MDB_WORKSPACE_TLS: "true"
+      SSL_CERT_FILE: /run/secrets/server.crt
+      NO_PROXY: metagraphdb,localhost,127.0.0.1
+    secrets:
+      - server.crt
+
+networks:
+  database:
+    internal: true
+volumes:
+  data:
+secrets:
+  server.crt:
+    file: .metagraphdb/server.crt
+  server.key:
+    file: .metagraphdb/server.key
+  admin-password:
+    file: .metagraphdb/admin-password
