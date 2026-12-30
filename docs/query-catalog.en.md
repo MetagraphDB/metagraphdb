@@ -173,6 +173,8 @@ WHERE n.kind = 'item' REQUIRE n.qty TYPE int
 
 ### UNIQUE
 
+Try the worked example. [Import a product by key without duplicates](property-keys.en.md).
+
 The server checks uniqueness among objects that pass `WHERE`. Values of different types are distinct, such as the number 1 and the string `'1'`. Missing fields and explicit NULL values are excluded from the comparison.
 
 Creating `UNIQUE` builds a property index over all entities of that kind. Multiple rules on the same property share this index. A write updates the affected owners in the same batch, checks candidates within each rule's scope and holds value locks until the transaction ends. A swap within a single `WRITE` is allowed when the final state satisfies all rules. Two rules on different properties enforce uniqueness independently.

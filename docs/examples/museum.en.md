@@ -21,8 +21,7 @@ WRITE {
   CREATE EDGE FROM x TO artist AS ax SET credit = 'artist';
   CREATE EDGE FROM y TO other AS ay SET credit = 'artist';
   CREATE EDGE FROM z TO artist AS az SET credit = 'artist';
-  CREATE FRAGMENT FOR exhibit AS f_exhibit;
-  ADD x TO f_exhibit; ADD y TO f_exhibit;
+  ADD (exhibit) >> (x); ADD (exhibit) >> (y);
   RETURN exhibit
 }
 ```
@@ -31,7 +30,7 @@ WRITE {
 
 ```text
 FROM NODE AS exhibit WHERE exhibit.show_id = 'winter'
-MATCH MEMBER NODE art IN FRAGMENT FRAGMENT_BY_ID(exhibit._fragment)
+MATCH (exhibit) >> (art)
 MATCH (art)-[credit]->(author)
 WHERE author.artist_id = 'A1'
 RETURN art.work_title AS title

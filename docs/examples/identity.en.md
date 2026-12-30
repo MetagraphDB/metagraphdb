@@ -16,8 +16,7 @@ WRITE {
   CREATE NODE AS crm SET origin = 'CRM', external_id = 'CRM-17';
   CREATE NODE AS billing SET origin = 'billing', external_id = 'B-92';
   CREATE NODE AS unrelated SET origin = 'billing', external_id = 'B-12';
-  CREATE FRAGMENT FOR customer AS f_customer;
-  ADD crm TO f_customer; ADD billing TO f_customer;
+  ADD (customer) >> (crm); ADD (customer) >> (billing);
   RETURN customer
 }
 ```
@@ -26,8 +25,7 @@ WRITE {
 
 ```text
 FROM NODE AS n WHERE n.origin = 'CRM' AND n.external_id = 'CRM-17'
-MATCH FRAGMENT f CONTAINING n DIRECTLY
-MATCH MEMBER NODE account IN FRAGMENT f
+MATCH (n) << (customer) >> (account)
 WHERE account.origin = 'billing'
 RETURN account.external_id AS billing_id
 ```

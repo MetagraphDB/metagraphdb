@@ -1,4 +1,4 @@
-# Node and edge types in MDB Query 0.12
+# Node and edge types in MDB Query 0.13
 
 [MDB Query reference](query.en.md) · [Catalog](query-catalog.en.md) · [Property constraints](query-catalog.en.md#property-constraints) · [Русский](query-types.md)
 

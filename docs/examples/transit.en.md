@@ -21,12 +21,9 @@ WRITE {
   CREATE EDGE FROM a TO b AS ab SET segment = 'AB';
   CREATE EDGE FROM b TO c AS bc SET segment = 'BC';
   CREATE EDGE FROM b TO a AS ba SET segment = 'BA';
-  CREATE FRAGMENT FOR l1 AS f_l1;
-  ADD a TO f_l1; ADD b TO f_l1; ADD ab TO f_l1;
-  CREATE FRAGMENT FOR l2 AS f_l2;
-  ADD a TO f_l2; ADD b TO f_l2; ADD c TO f_l2; ADD ab TO f_l2; ADD bc TO f_l2;
-  CREATE FRAGMENT FOR l3 AS f_l3;
-  ADD a TO f_l3; ADD b TO f_l3; ADD ba TO f_l3;
+  ADD (l1) >> (a); ADD (l1) >> (b); ADD (l1) >> [ab];
+  ADD (l2) >> (a); ADD (l2) >> (b); ADD (l2) >> (c); ADD (l2) >> [ab]; ADD (l2) >> [bc];
+  ADD (l3) >> (a); ADD (l3) >> (b); ADD (l3) >> [ba];
   RETURN l1, l2, l3
 }
 ```
@@ -35,8 +32,8 @@ WRITE {
 
 ```text
 FROM EDGE AS section WHERE section.segment = 'AB'
-MATCH FRAGMENT f CONTAINING section DIRECTLY
-RETURN NODE(f._owner).line_code AS line
+MATCH [section] << (container)
+RETURN container.line_code AS line
 ORDER BY line
 ```
 

@@ -22,12 +22,9 @@ WRITE {
   CREATE EDGE FROM hq TO dc2 AS b SET vpn = 'запад';
   CREATE EDGE FROM hq TO dc2 AS c SET vpn = 'резерв';
   CREATE EDGE FROM r1 TO r2 AS hop SET link = 'оптоволокно';
-  CREATE FRAGMENT FOR a AS f_a;
-  ADD r1 TO f_a; ADD r2 TO f_a; ADD hop TO f_a;
-  CREATE FRAGMENT FOR b AS f_b;
-  ADD r1 TO f_b;
-  CREATE FRAGMENT FOR c AS f_c;
-  ADD r3 TO f_c;
+  ADD [a] >> (r1); ADD [a] >> (r2); ADD [a] >> [hop];
+  ADD [b] >> (r1);
+  ADD [c] >> (r3);
   RETURN a, b, c
 }
 ```
@@ -36,8 +33,8 @@ WRITE {
 
 ```text
 FROM NODE AS r WHERE r.router = 'R1'
-MATCH FRAGMENT f CONTAINING r DIRECTLY
-RETURN EDGE(f._owner).vpn AS tunnel
+MATCH (r) << [container]
+RETURN container.vpn AS tunnel
 ORDER BY tunnel
 ```
 

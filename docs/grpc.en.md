@@ -9,7 +9,7 @@
 | `Metadata` | Check the API and language versions, deadline, size limits for query text and responses, and limits on rows per write and GraphIDs per read |
 | `Query` | Submit query text and parameters and receive rows of typed values or an `EXPLAIN` plan |
 
-[Update your clients](release-5.6.0.en.md#client-compatibility) when upgrading to 5.6.0. This release removes the `Dump` method. Use `Query` to retrieve visible objects.
+In 6.0.0, `Metadata` returns `api_version = 2` and `query_language_version = 0.13`. Check the language version before sending [`>>` or `<<`](nesting.en.md). Clients that still use `Dump` need to [migrate to Query](release-5.6.0.en.md#client-compatibility).
 
 ## Protected calls
 

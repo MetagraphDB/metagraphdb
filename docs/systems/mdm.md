@@ -62,18 +62,14 @@ WRITE FOR r IN $families {
   CREATE NODE AS erp SET source_system = 'ERP', external_code = r.erp, power_kw = r.local;
   CREATE NODE AS plm SET source_system = 'PLM', external_code = r.plm, power_kw = r.rated;
   CREATE EDGE FROM plm TO erp AS mapping SET link_type = 'same_component';
-  CREATE FRAGMENT FOR motor AS codes;
-  ADD erp TO codes; ADD plm TO codes; ADD mapping TO codes;
+  ADD (motor) >> (erp); ADD (motor) >> (plm); ADD (motor) >> [mapping];
   CREATE NODE AS bodyA SET casing = r.small;
   CREATE NODE AS bodyB SET casing = r.large;
-  CREATE FRAGMENT FOR pumpA AS specA;
-  ADD motor TO specA; ADD bodyA TO specA;
-  CREATE FRAGMENT FOR pumpB AS specB;
-  ADD motor TO specB; ADD bodyB TO specB;
+  ADD (pumpA) >> (motor); ADD (pumpA) >> (bodyA);
+  ADD (pumpB) >> (motor); ADD (pumpB) >> (bodyB);
   LET seal = NODE(r.shared_id);
-  ADD seal TO specA; ADD seal TO specB;
-  CREATE FRAGMENT FOR family AS catalog;
-  ADD pumpA TO catalog; ADD pumpB TO catalog;
+  ADD (pumpA) >> (seal); ADD (pumpB) >> (seal);
+  ADD (family) >> (pumpA); ADD (family) >> (pumpB);
   RETURN family.series_id AS series_id
 }
 ```
@@ -84,8 +80,8 @@ WRITE FOR r IN $families {
 
 ```text
 FROM NODE AS erp WHERE erp.external_code = 'ERP-0042'
-MATCH FRAGMENT f CONTAINING erp DIRECTLY
-RETURN NODE(f._owner).component_id AS part, NODE(f._owner).power_kw AS kw
+MATCH (erp) << (container)
+RETURN container.component_id AS part, container.power_kw AS kw
 ```
 
 | part | kw |
@@ -98,7 +94,7 @@ RETURN NODE(f._owner).component_id AS part, NODE(f._owner).power_kw AS kw
 
 ```text
 FROM NODE AS item WHERE item.component_id = 'M-0042'
-MATCH MEMBER NODE rec IN FRAGMENT FRAGMENT_BY_ID(item._fragment)
+MATCH (item) >> (rec)
 RETURN rec.external_code AS source_id, rec.power_kw AS kw
 ORDER BY source_id
 ```
@@ -114,8 +110,8 @@ ORDER BY source_id
 
 ```text
 FROM NODE AS motor WHERE motor.component_id = 'M-0042'
-MATCH FRAGMENT f CONTAINING motor DIRECTLY
-RETURN NODE(f._owner).sku AS product ORDER BY product
+MATCH (motor) << (container)
+RETURN container.sku AS product ORDER BY product
 ```
 
 | product |
@@ -129,9 +125,9 @@ RETURN NODE(f._owner).sku AS product ORDER BY product
 
 ```text
 FROM NODE AS src WHERE src.external_code = 'ERP-0042'
-MATCH FRAGMENT f CONTAINING src TRANSITIVELY WITH DEPTH AS d
+MATCH (src) <<{1,3} (container) WITH DEPTH AS d
 WHERE d = 3
-RETURN NODE(f._owner).series_id AS series_id, d AS depth
+RETURN container.series_id AS series_id, d AS depth
 ```
 
 | series_id | depth |
@@ -144,7 +140,7 @@ RETURN NODE(f._owner).series_id AS series_id, d AS depth
 
 ```text
 FROM NODE AS motor WHERE motor.component_id IS NOT NULL
-MATCH MEMBER NODE rec IN FRAGMENT FRAGMENT_BY_ID(motor._fragment)
+MATCH (motor) >> (rec)
 WHERE rec.power_kw <> motor.power_kw
 RETURN rec.source_system AS system_name, COUNT(*) AS mismatches
 GROUP BY system_name

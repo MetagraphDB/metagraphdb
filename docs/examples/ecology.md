@@ -21,10 +21,8 @@ WRITE {
   CREATE EDGE FROM bee TO c AS v1 SET activity = 'посещение';
   CREATE EDGE FROM bee TO s AS v2 SET activity = 'посещение';
   CREATE EDGE FROM other TO s AS v3 SET activity = 'посещение';
-  CREATE FRAGMENT FOR m AS f_m;
-  ADD bee TO f_m; ADD other TO f_m; ADD c TO f_m; ADD s TO f_m; ADD v1 TO f_m; ADD v3 TO f_m;
-  CREATE FRAGMENT FOR g AS f_g;
-  ADD bee TO f_g; ADD s TO f_g; ADD v2 TO f_g;
+  ADD (m) >> (bee); ADD (m) >> (other); ADD (m) >> (c); ADD (m) >> (s); ADD (m) >> [v1]; ADD (m) >> [v3];
+  ADD (g) >> (bee); ADD (g) >> (s); ADD (g) >> [v2];
   RETURN m, g
 }
 ```
@@ -34,8 +32,9 @@ WRITE {
 ```text
 FROM EDGE AS visit
 WHERE visit.activity = 'посещение' AND NODE(visit._from).tag = 'B7'
-MATCH FRAGMENT f CONTAINING visit DIRECTLY
-RETURN NODE(f._owner).site_code AS site, NODE(visit._to).plant AS flower
+MATCH [visit] << (container)
+MATCH (srcNode)-[visit]->(dstNode)
+RETURN container.site_code AS site, dstNode.plant AS flower
 ORDER BY site
 ```
 

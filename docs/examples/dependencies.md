@@ -22,8 +22,7 @@ WRITE {
   CREATE EDGE FROM client TO lib AS b SET kind = 'requires';
   CREATE EDGE FROM app TO other AS c SET kind = 'requires';
   CREATE EDGE FROM other TO newlib AS e SET kind = 'requires';
-  CREATE FRAGMENT FOR bundle AS f_bundle;
-  ADD app TO f_bundle; ADD client TO f_bundle; ADD other TO f_bundle; ADD lib TO f_bundle; ADD newlib TO f_bundle; ADD a TO f_bundle; ADD b TO f_bundle; ADD c TO f_bundle; ADD e TO f_bundle;
+  ADD (bundle) >> (app); ADD (bundle) >> (client); ADD (bundle) >> (other); ADD (bundle) >> (lib); ADD (bundle) >> (newlib); ADD (bundle) >> [a]; ADD (bundle) >> [b]; ADD (bundle) >> [c]; ADD (bundle) >> [e];
   RETURN bundle
 }
 ```
@@ -32,7 +31,7 @@ WRITE {
 
 ```text
 FROM NODE AS build WHERE build.artifact = 'checkout-linux'
-MATCH MEMBER NODE app IN FRAGMENT FRAGMENT_BY_ID(build._fragment)
+MATCH (build) >> (app)
 WHERE app.pkg = 'checkout'
 MATCH (app)-[a]->(via)-[b]->(lib)
 WHERE lib.pkg = 'codec@1.2'

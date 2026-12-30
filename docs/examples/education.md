@@ -16,12 +16,9 @@ WRITE {
   CREATE NODE AS course SET title = 'Статистика';
   CREATE NODE AS bio SET title = 'Биология';
   CREATE NODE AS econ SET title = 'Экономика';
-  CREATE FRAGMENT FOR course AS f_course;
-  ADD lesson TO f_course;
-  CREATE FRAGMENT FOR bio AS f_bio;
-  ADD course TO f_bio;
-  CREATE FRAGMENT FOR econ AS f_econ;
-  ADD course TO f_econ;
+  ADD (course) >> (lesson);
+  ADD (bio) >> (course);
+  ADD (econ) >> (course);
   RETURN course, bio, econ
 }
 ```
@@ -30,8 +27,8 @@ WRITE {
 
 ```text
 FROM NODE AS lesson WHERE lesson.lesson_id = 'stats-01'
-MATCH FRAGMENT f CONTAINING lesson TRANSITIVELY WITH DEPTH AS d
-RETURN NODE(f._owner).title AS title, d AS nesting
+MATCH (lesson) <<{1,2} (container) WITH DEPTH AS d
+RETURN container.title AS title, d AS nesting
 ORDER BY nesting, title
 ```
 

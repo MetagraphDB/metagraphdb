@@ -20,59 +20,43 @@ WRITE {
   CREATE NODE AS base18 SET base_image = 'runtime:18';
   CREATE NODE AS imgorders SET service_id = 'orders';
   CREATE EDGE FROM imgorders TO base17 AS deporders SET kind = 'built_from';
-  CREATE FRAGMENT FOR imgorders AS f_imgorders;
-  ADD base17 TO f_imgorders; ADD deporders TO f_imgorders;
+  ADD (imgorders) >> (base17); ADD (imgorders) >> [deporders];
   CREATE NODE AS imgcart SET service_id = 'cart';
   CREATE EDGE FROM imgcart TO base18 AS depcart SET kind = 'built_from';
-  CREATE FRAGMENT FOR imgcart AS f_imgcart;
-  ADD base18 TO f_imgcart; ADD depcart TO f_imgcart;
+  ADD (imgcart) >> (base18); ADD (imgcart) >> [depcart];
   CREATE NODE AS imgpay SET service_id = 'pay';
   CREATE EDGE FROM imgpay TO base17 AS deppay SET kind = 'built_from';
-  CREATE FRAGMENT FOR imgpay AS f_imgpay;
-  ADD base17 TO f_imgpay; ADD deppay TO f_imgpay;
+  ADD (imgpay) >> (base17); ADD (imgpay) >> [deppay];
   CREATE NODE AS imgsearch SET service_id = 'search';
   CREATE EDGE FROM imgsearch TO base18 AS depsearch SET kind = 'built_from';
-  CREATE FRAGMENT FOR imgsearch AS f_imgsearch;
-  ADD base18 TO f_imgsearch; ADD depsearch TO f_imgsearch;
+  ADD (imgsearch) >> (base18); ADD (imgsearch) >> [depsearch];
   CREATE NODE AS zone0 SET region_id = 'eu';
   CREATE EDGE FROM registry TO zone0 AS roll00 SET workload = 'orders', phase = 'live';
-  CREATE FRAGMENT FOR roll00 AS f_roll00;
-  ADD imgorders TO f_roll00;
+  ADD [roll00] >> (imgorders);
   CREATE EDGE FROM registry TO zone0 AS roll01 SET workload = 'cart', phase = 'live';
-  CREATE FRAGMENT FOR roll01 AS f_roll01;
-  ADD imgcart TO f_roll01;
+  ADD [roll01] >> (imgcart);
   CREATE EDGE FROM registry TO zone0 AS roll02 SET workload = 'pay', phase = 'retired';
-  CREATE FRAGMENT FOR roll02 AS f_roll02;
-  ADD imgpay TO f_roll02;
+  ADD [roll02] >> (imgpay);
   CREATE EDGE FROM registry TO zone0 AS roll03 SET workload = 'search', phase = 'live';
-  CREATE FRAGMENT FOR roll03 AS f_roll03;
-  ADD imgsearch TO f_roll03;
+  ADD [roll03] >> (imgsearch);
   CREATE NODE AS zone1 SET region_id = 'us';
   CREATE EDGE FROM registry TO zone1 AS roll10 SET workload = 'orders', phase = 'live';
-  CREATE FRAGMENT FOR roll10 AS f_roll10;
-  ADD imgorders TO f_roll10;
+  ADD [roll10] >> (imgorders);
   CREATE EDGE FROM registry TO zone1 AS roll11 SET workload = 'cart', phase = 'live';
-  CREATE FRAGMENT FOR roll11 AS f_roll11;
-  ADD imgcart TO f_roll11;
+  ADD [roll11] >> (imgcart);
   CREATE EDGE FROM registry TO zone1 AS roll12 SET workload = 'pay', phase = 'live';
-  CREATE FRAGMENT FOR roll12 AS f_roll12;
-  ADD imgpay TO f_roll12;
+  ADD [roll12] >> (imgpay);
   CREATE EDGE FROM registry TO zone1 AS roll13 SET workload = 'search', phase = 'live';
-  CREATE FRAGMENT FOR roll13 AS f_roll13;
-  ADD imgsearch TO f_roll13;
+  ADD [roll13] >> (imgsearch);
   CREATE NODE AS zone2 SET region_id = 'ap';
   CREATE EDGE FROM registry TO zone2 AS roll20 SET workload = 'orders', phase = 'retired';
-  CREATE FRAGMENT FOR roll20 AS f_roll20;
-  ADD imgorders TO f_roll20;
+  ADD [roll20] >> (imgorders);
   CREATE EDGE FROM registry TO zone2 AS roll21 SET workload = 'cart', phase = 'live';
-  CREATE FRAGMENT FOR roll21 AS f_roll21;
-  ADD imgcart TO f_roll21;
+  ADD [roll21] >> (imgcart);
   CREATE EDGE FROM registry TO zone2 AS roll22 SET workload = 'pay', phase = 'live';
-  CREATE FRAGMENT FOR roll22 AS f_roll22;
-  ADD imgpay TO f_roll22;
+  ADD [roll22] >> (imgpay);
   CREATE EDGE FROM registry TO zone2 AS roll23 SET workload = 'search', phase = 'live';
-  CREATE FRAGMENT FOR roll23 AS f_roll23;
-  ADD imgsearch TO f_roll23;
+  ADD [roll23] >> (imgsearch);
   RETURN registry
 }
 ```
@@ -85,8 +69,8 @@ WRITE {
 
 ```text
 FROM NODE AS x WHERE x.base_image = 'runtime:17'
-MATCH FRAGMENT f CONTAINING x DIRECTLY
-RETURN NODE(f._owner).service_id AS service
+MATCH (x) << (container)
+RETURN container.service_id AS service
 ORDER BY service
 ```
 
@@ -103,10 +87,11 @@ Cart and search use `runtime:18`, so the result excludes both.
 
 ```text
 FROM NODE AS x WHERE x.base_image = 'runtime:17'
-MATCH FRAGMENT f CONTAINING x TRANSITIVELY WITH DEPTH AS d
-WHERE d = 2 AND EDGE(f._owner).phase = 'live'
-RETURN NODE(EDGE(f._owner)._to).region_id AS region,
-       EDGE(f._owner).workload AS service
+MATCH (x) <<{1,2} [container] WITH DEPTH AS d
+WHERE d = 2 AND container.phase = 'live'
+MATCH (srcNode)-[container]->(dstNode)
+RETURN dstNode.region_id AS region,
+       container.workload AS service
 ORDER BY region, service
 ```
 

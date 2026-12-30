@@ -61,21 +61,18 @@ WRITE FOR r IN $works {
   CREATE NODE AS excerpt SET evidence_id = r.excerpt, evidence_kind = 'excerpt', passage = r.passage;
   CREATE EDGE FROM entry TO excerpt AS cites SET citation = 'quotes';
   CREATE EDGE FROM excerpt TO scan AS refers SET citation = 'from';
-  CREATE FRAGMENT FOR attribution AS proof;
-  ADD entry TO proof; ADD excerpt TO proof; ADD scan TO proof;
-  ADD cites TO proof; ADD refers TO proof;
+  ADD [attribution] >> (entry); ADD [attribution] >> (excerpt); ADD [attribution] >> (scan);
+  ADD [attribution] >> [cites]; ADD [attribution] >> [refers];
   CREATE NODE AS room SET room_id = r.room;
   CREATE EDGE FROM work TO room AS exhibit SET predicate = 'displayed_in';
   CREATE NODE AS collection SET collection_id = r.collection;
   CREATE EDGE FROM work TO collection AS holding SET predicate = 'part_of';
   CREATE NODE AS guide SET context_id = r.guide, audience = 'visitor';
-  CREATE FRAGMENT FOR guide AS visit;
-  ADD work TO visit; ADD artist TO visit; ADD attribution TO visit;
-  ADD room TO visit; ADD exhibit TO visit;
+  ADD (guide) >> (work); ADD (guide) >> (artist); ADD (guide) >> [attribution];
+  ADD (guide) >> (room); ADD (guide) >> [exhibit];
   CREATE NODE AS curator SET context_id = r.curator, audience = 'curator';
-  CREATE FRAGMENT FOR curator AS research;
-  ADD work TO research; ADD artist TO research; ADD attribution TO research;
-  ADD collection TO research; ADD holding TO research;
+  ADD (curator) >> (work); ADD (curator) >> (artist); ADD (curator) >> [attribution];
+  ADD (curator) >> (collection); ADD (curator) >> [holding];
   RETURN work.work_id AS work_id
 }
 ```
@@ -88,7 +85,7 @@ Compare the facts available to a visitor guide and a curator.
 
 ```text
 FROM NODE AS ctx WHERE ctx.context_id IN ['guide-0042', 'curator-0042']
-MATCH MEMBER EDGE e IN FRAGMENT FRAGMENT_BY_ID(ctx._fragment)
+MATCH (ctx) >> [e]
 RETURN ctx.audience AS audience, e.predicate AS relation
 ORDER BY audience, relation
 ```
@@ -108,9 +105,10 @@ Retrieve a work, an attributed artist and the passage supporting the claim.
 
 ```text
 FROM EDGE AS claim WHERE claim.claim_id = 'claim-0042'
-MATCH MEMBER NODE src IN FRAGMENT FRAGMENT_BY_ID(claim._fragment)
+MATCH [claim] >> (src)
 WHERE src.evidence_kind = 'excerpt'
-RETURN NODE(claim._from).title AS work, NODE(claim._to).byline AS artist,
+MATCH (srcNode)-[claim]->(dstNode)
+RETURN srcNode.title AS work, dstNode.byline AS artist,
        src.passage AS excerpt
 ```
 
@@ -126,9 +124,10 @@ Follow citations from the catalogue entry to the archival volume.
 
 ```text
 FROM EDGE AS a WHERE a.claim_id = 'claim-0042'
-MATCH MEMBER EDGE e IN FRAGMENT FRAGMENT_BY_ID(a._fragment)
-RETURN NODE(e._from).evidence_id AS source_id, e.citation AS relation,
-       NODE(e._to).evidence_id AS target_id
+MATCH [a] >> [e]
+MATCH (srcNode)-[e]->(dstNode)
+RETURN srcNode.evidence_id AS source_id, e.citation AS relation,
+       dstNode.evidence_id AS target_id
 ORDER BY source_id
 ```
 
@@ -145,9 +144,9 @@ Find all contexts that depend on a particular excerpt.
 
 ```text
 FROM NODE AS src WHERE src.evidence_id = 'quote-0042'
-MATCH FRAGMENT f CONTAINING src TRANSITIVELY WITH DEPTH AS d
+MATCH (src) <<{1,2} (container) WITH DEPTH AS d
 WHERE d = 2
-RETURN NODE(f._owner).context_id AS context_id ORDER BY context_id
+RETURN container.context_id AS context_id ORDER BY context_id
 ```
 
 | context_id |
@@ -163,7 +162,7 @@ Count uses of attribution edges separately from distinct claims.
 
 ```text
 FROM NODE AS ctx WHERE ctx.context_id IS NOT NULL
-MATCH MEMBER EDGE e IN FRAGMENT FRAGMENT_BY_ID(ctx._fragment)
+MATCH (ctx) >> [e]
 WHERE e.predicate = 'attributed_to'
 RETURN COUNT(*) AS mentions, COUNT(DISTINCT e._id) AS claims
 ```

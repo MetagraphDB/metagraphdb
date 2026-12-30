@@ -4,20 +4,20 @@
 
 Use Go 1.22.9 as specified in [go.mod](../go.mod). Run commands from the repository root. For containers, see [Docker](#docker).
 
-> For local password access see [running without certificates](domain-rules.en.md#running-locally-without-certificates). This basic example starts without authentication and listens on all network interfaces. Use a trusted network, restrict inbound connections and [configure TLS and RBAC](domain-rules.en.md) before sharing access. See [network access](operations.en.md#network-access).
+> This example runs without authentication and binds gRPC to `127.0.0.1`. For [local password access](domain-rules.en.md#running-locally-without-certificates), use the separate guide. Configure TLS and RBAC before allowing [network access](operations.en.md#network-access).
 
 **1. Build and start the server.** The repository configuration uses gRPC port `8001` and stores data in `./data/pebble`.
 
 ```bash
 go build -o build/out ./cmd
 go build -o build/workspace ./cmd/workspace
-./build/out -config config.yaml
+MDB_SYSTEM_HOST=127.0.0.1 ./build/out -config config.yaml
 ```
 
 **2. Start Workspace** in another terminal and open [http://localhost:3000](http://localhost:3000/?lang=en). The binary includes the web interface.
 
 ```bash
-./build/workspace -connection localhost:8001
+./build/workspace -connection 127.0.0.1:8001
 ```
 
 **3. Run a query** with Ctrl+Enter in the editor. This block creates two nodes and an edge in a single transaction.
@@ -40,6 +40,8 @@ WHERE e.weight >= 10
 RETURN a, e, b
 LIMIT 50
 ```
+
+To try `>>` and `<<`, use a separate empty database. [Find and move a node inside an edge](nesting.en.md).
 
 ## Demo database
 

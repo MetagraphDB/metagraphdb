@@ -17,7 +17,7 @@ pair  = ( name | string ) ":" value
 field = map "." ( name | string )
 ```
 
-- A **list** preserves order, duplicates, and NULLs. Elements can have different types. Version 0.12 does not support indexing with `xs[0]`.
+- A **list** preserves order, duplicates, and NULLs. Elements can have different types. Version 0.13 does not support indexing with `xs[0]`.
 - A **map** associates unique string keys with values. `city` and `'city'` denote the same key, while `City` denotes a different one. Map comparisons ignore field order. Enclose keys containing spaces or punctuation in single quotes.
 - A **value** can be a scalar, an object, a path, or a collection. Row sources such as `MEMBERS`, `ENTITIES`, and `FRAGMENT_OCCURRENCES` cannot appear directly inside a literal. To build a list of objects from a source, use a [COLLECT subquery](query-subqueries.en.md#collect-with-braces).
 

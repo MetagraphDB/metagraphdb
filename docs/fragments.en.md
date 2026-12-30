@@ -4,6 +4,8 @@
 
 Each fragment belongs to a single node or edge. Its direct members are the nodes and edges explicitly added to it. **Nesting** occurs when a direct member owns another fragment. Adjacency in the graph has no effect on nesting.
 
+For ordinary traversal, start with an owner or a member. [Find and move a node inside an edge](nesting.en.md).
+
 | Task | Construct | Each row represents |
 |---|---|---|
 | Retrieve a fragment | [`FROM FRAGMENT`, `FRAGMENT(id)`, `FRAGMENT_BY_ID(id)`](#owner-and-fragment) | One fragment |

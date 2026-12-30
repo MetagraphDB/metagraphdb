@@ -58,10 +58,8 @@ WRITE FOR r IN $routes {
   CREATE NODE AS backupCable SET fiber_role = 'backup';
   CREATE EDGE FROM primaryCable TO first AS spanA SET link_kind = 'crosses';
   CREATE EDGE FROM backupCable TO second AS spanB SET link_kind = 'crosses';
-  CREATE FRAGMENT FOR a AS fa;
-  ADD primaryCable TO fa; ADD spanA TO fa; ADD first TO fa;
-  CREATE FRAGMENT FOR b AS fb;
-  ADD backupCable TO fb; ADD spanB TO fb; ADD second TO fb;
+  ADD [a] >> (primaryCable); ADD [a] >> [spanA]; ADD [a] >> (first);
+  ADD [b] >> (backupCable); ADD [b] >> [spanB]; ADD [b] >> (second);
   RETURN dest.site_id AS city
 }
 ```
@@ -72,7 +70,7 @@ Clear the parameters field. Each city has two circuits with different roles. If 
 
 ```text
 FROM EDGE AS link WHERE link.circuit IS NOT NULL
-MATCH MEMBER NODE x IN FRAGMENT FRAGMENT_BY_ID(link._fragment)
+MATCH [link] >> (x)
 WHERE x.access_point = 'Bridge'
 WITH link.circuit AS city, COUNT(DISTINCT link.path_role) AS lost
 GROUP BY city HAVING lost = 2
@@ -91,9 +89,9 @@ Start at the bridge and find the fragments that contain it. Their owners are cir
 
 ```text
 FROM NODE AS bridge WHERE bridge.access_point = 'Bridge'
-MATCH FRAGMENT f CONTAINING bridge DIRECTLY
-RETURN EDGE(f._owner).circuit AS city,
-       COUNT(DISTINCT EDGE(f._owner).path_role) AS lost
+MATCH (bridge) << [container]
+RETURN container.circuit AS city,
+       COUNT(DISTINCT container.path_role) AS lost
 GROUP BY city HAVING lost = 2
 ORDER BY city
 LIMIT 5

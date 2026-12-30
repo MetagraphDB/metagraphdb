@@ -28,46 +28,36 @@ WRITE {
   CREATE EDGE FROM endNorth TO endSouth AS flight0 SET track_id = 'T1', season = 2025;
   CREATE EDGE FROM lake TO delta AS leg00 SET leg_no = 1;
   CREATE EDGE FROM delta TO coast AS leg01 SET leg_no = 2;
-  CREATE FRAGMENT FOR flight0 AS f_flight0;
-  ADD lake TO f_flight0; ADD delta TO f_flight0; ADD coast TO f_flight0;
-  ADD leg00 TO f_flight0; ADD leg01 TO f_flight0;
+  ADD [flight0] >> (lake); ADD [flight0] >> (delta); ADD [flight0] >> (coast);
+  ADD [flight0] >> [leg00]; ADD [flight0] >> [leg01];
   CREATE EDGE FROM endNorth TO endSouth AS flight1 SET track_id = 'T2', season = 2026;
   CREATE EDGE FROM lake TO delta AS leg10 SET leg_no = 1;
   CREATE EDGE FROM delta TO coast AS leg11 SET leg_no = 2;
-  CREATE FRAGMENT FOR flight1 AS f_flight1;
-  ADD lake TO f_flight1; ADD delta TO f_flight1; ADD coast TO f_flight1;
-  ADD leg10 TO f_flight1; ADD leg11 TO f_flight1;
+  ADD [flight1] >> (lake); ADD [flight1] >> (delta); ADD [flight1] >> (coast);
+  ADD [flight1] >> [leg10]; ADD [flight1] >> [leg11];
   CREATE EDGE FROM endNorth TO endSouth AS flight2 SET track_id = 'T3', season = 2026;
   CREATE EDGE FROM ridge TO delta AS leg20 SET leg_no = 1;
   CREATE EDGE FROM delta TO marsh AS leg21 SET leg_no = 2;
-  CREATE FRAGMENT FOR flight2 AS f_flight2;
-  ADD ridge TO f_flight2; ADD delta TO f_flight2; ADD marsh TO f_flight2;
-  ADD leg20 TO f_flight2; ADD leg21 TO f_flight2;
+  ADD [flight2] >> (ridge); ADD [flight2] >> (delta); ADD [flight2] >> (marsh);
+  ADD [flight2] >> [leg20]; ADD [flight2] >> [leg21];
   CREATE EDGE FROM endNorth TO endSouth AS flight3 SET track_id = 'T4', season = 2025;
   CREATE EDGE FROM ridge TO lake AS leg30 SET leg_no = 1;
   CREATE EDGE FROM lake TO marsh AS leg31 SET leg_no = 2;
-  CREATE FRAGMENT FOR flight3 AS f_flight3;
-  ADD ridge TO f_flight3; ADD lake TO f_flight3; ADD marsh TO f_flight3;
-  ADD leg30 TO f_flight3; ADD leg31 TO f_flight3;
+  ADD [flight3] >> (ridge); ADD [flight3] >> (lake); ADD [flight3] >> (marsh);
+  ADD [flight3] >> [leg30]; ADD [flight3] >> [leg31];
   CREATE EDGE FROM endNorth TO endSouth AS flight4 SET track_id = 'T5', season = 2026;
   CREATE EDGE FROM ridge TO marsh AS leg40 SET leg_no = 1;
   CREATE EDGE FROM marsh TO coast AS leg41 SET leg_no = 2;
-  CREATE FRAGMENT FOR flight4 AS f_flight4;
-  ADD ridge TO f_flight4; ADD marsh TO f_flight4; ADD coast TO f_flight4;
-  ADD leg40 TO f_flight4; ADD leg41 TO f_flight4;
+  ADD [flight4] >> (ridge); ADD [flight4] >> (marsh); ADD [flight4] >> (coast);
+  ADD [flight4] >> [leg40]; ADD [flight4] >> [leg41];
   CREATE EDGE FROM endNorth TO endSouth AS flight5 SET track_id = 'T6', season = 2025;
   CREATE EDGE FROM ridge TO marsh AS leg50 SET leg_no = 1;
-  CREATE FRAGMENT FOR flight5 AS f_flight5;
-  ADD ridge TO f_flight5; ADD marsh TO f_flight5; ADD leg50 TO f_flight5;
-  CREATE FRAGMENT FOR wayWest AS f_wayWest;
-  ADD flight0 TO f_wayWest; ADD flight1 TO f_wayWest;
-  CREATE FRAGMENT FOR wayCentral AS f_wayCentral;
-  ADD flight2 TO f_wayCentral; ADD flight3 TO f_wayCentral;
-  CREATE FRAGMENT FOR wayEast AS f_wayEast;
-  ADD flight4 TO f_wayEast; ADD flight5 TO f_wayEast;
+  ADD [flight5] >> (ridge); ADD [flight5] >> (marsh); ADD [flight5] >> [leg50];
+  ADD (wayWest) >> [flight0]; ADD (wayWest) >> [flight1];
+  ADD (wayCentral) >> [flight2]; ADD (wayCentral) >> [flight3];
+  ADD (wayEast) >> [flight4]; ADD (wayEast) >> [flight5];
   CREATE NODE AS survey SET survey = '2025-2026';
-  CREATE FRAGMENT FOR survey AS f_survey;
-  ADD wayWest TO f_survey; ADD wayCentral TO f_survey; ADD wayEast TO f_survey;
+  ADD (survey) >> (wayWest); ADD (survey) >> (wayCentral); ADD (survey) >> (wayEast);
   RETURN survey
 }
 ```
@@ -80,8 +70,8 @@ WRITE {
 
 ```text
 FROM NODE AS x WHERE x.stopover = 'Delta'
-MATCH FRAGMENT f CONTAINING x DIRECTLY
-RETURN EDGE(f._owner).season AS year, EDGE(f._owner).track_id AS track
+MATCH (x) << [container]
+RETURN container.season AS year, container.track_id AS track
 ORDER BY year, track
 ```
 
@@ -99,8 +89,8 @@ Three records represent three flights. The number of individual birds is unknown
 
 ```text
 FROM NODE AS route WHERE route.flyway IS NOT NULL
-MATCH MEMBER EDGE flight IN FRAGMENT FRAGMENT_BY_ID(route._fragment)
-MATCH MEMBER NODE site IN FRAGMENT FRAGMENT_BY_ID(flight._fragment)
+MATCH (route) >> [flight]
+MATCH [flight] >> (site)
 WHERE site.stopover = 'Delta'
 RETURN route.flyway AS flyway, COUNT(DISTINCT flight._id) AS tracks
 GROUP BY flyway ORDER BY tracks DESC

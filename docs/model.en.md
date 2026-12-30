@@ -4,6 +4,8 @@
 
 MetagraphDB tracks three independent relationships. **Adjacency** tells you which nodes an edge connects. **Ownership** links a node or edge to its internal graph. **Membership** records which objects belong to that graph.
 
+From a node or edge, use `>>` to reach members and `<<` to find owners. The [payment exercise](nesting.en.md) shows one edge inside another.
+
 | Object | Structure | MDB Query system fields |
 | --- | --- | --- |
 | Node | A vertex that can own one fragment | `_id`, `_properties`, `_fragment` |
@@ -29,7 +31,7 @@ flowchart LR
     M -->|6 h| B
 ```
 
-[Start the server and Workspace](getting-started.en.md). For the examples that follow, start with an empty database and run this `WRITE` once with **Ctrl+Enter**. Keep the IDs in columns `a` and `f` for [traversals within a fragment](fragments.en.md).
+[Start the server and Workspace](getting-started.en.md). For the examples that follow, start with an empty database and run this `WRITE` once with **Ctrl+Enter**. Keep the IDs in columns `a` and `route` for [traversals within a fragment](fragments.en.md).
 
 ```text
 WRITE {
@@ -37,14 +39,13 @@ WRITE {
   CREATE NODE AS b SET b.name = 'Kazan';
   CREATE EDGE FROM a TO b AS route SET route.name = 'Express';
 
-  CREATE NODE AS m SET m.name = 'Nizhny Novgorod';
-  CREATE EDGE FROM a TO m AS firstLeg SET firstLeg.hours = 4;
-  CREATE EDGE FROM m TO b AS lastLeg SET lastLeg.hours = 6;
+  CREATE NODE IN route AS m SET m.name = 'Nizhny Novgorod';
+  CREATE EDGE FROM a TO m IN route AS firstLeg SET firstLeg.hours = 4;
+  CREATE EDGE FROM m TO b IN route AS lastLeg SET lastLeg.hours = 6;
 
-  CREATE FRAGMENT FOR route AS f;
-  ADD a TO f; ADD m TO f; ADD b TO f;
-  ADD firstLeg TO f; ADD lastLeg TO f;
-  RETURN a, route, b, f
+  ADD [route] >> (a);
+  ADD [route] >> (b);
+  RETURN a, m, b, route, firstLeg, lastLeg
 }
 ```
 
@@ -52,7 +53,7 @@ Add up the travel times for the legs in this route. Expect **10 hours**.
 
 ```text
 FROM EDGE AS r WHERE r.name = 'Express'
-MATCH MEMBER m IN FRAGMENT FRAGMENT(r._fragment)
+MATCH [r] >> [m]
 WHERE m.hours IS NOT NULL
 RETURN SUM(int(m.hours)) AS hours
 ```
@@ -68,7 +69,7 @@ Run `FROM METAGRAPH AS x RETURN x` in [Workspace](workspace.en.md#explore-the-ro
 | Direct members | Three cities and two legs, five objects in all |
 | Route inside the fragment | Only via Nizhny Novgorod. The fragment excludes Express itself |
 
-`CREATE FRAGMENT FOR route AS f` sets ownership. Each `ADD` sets membership. Omit `ADD m TO f` and both legs remain members, but a traversal confined to the fragment stops before Nizhny Novgorod. Looking up either edge by ID still returns both endpoints.
+`IN route` creates a member inside the route. `ADD` includes an existing city. To go from a city to the route, use `MATCH (a) << [r]`. See [moving between levels](nesting.en.md).
 
 ## Identifiers and properties
 

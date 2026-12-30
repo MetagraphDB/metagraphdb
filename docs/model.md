@@ -4,6 +4,8 @@
 
 В MetagraphDB есть три независимых отношения. **Смежность** определяет, какие узлы соединены ребром. **Владение** связывает узел или ребро с его внутренней структурой. **Включение** определяет, какие объекты составляют эту структуру.
 
+От узла или ребра можно перейти к содержимому через `>>`, а от участника к владельцам через `<<`. В [примере с платежом](nesting.md) ребро содержит другое ребро.
+
 | Объект | Содержание и связи | Системные поля MDB Query |
 | --- | --- | --- |
 | Узел | Вершина графа. Может владеть одним фрагментом | `_id`, `_properties`, `_fragment` |
@@ -29,7 +31,7 @@ flowchart LR
     M -->|6 ч| B
 ```
 
-[Запустите сервер и Workspace](getting-started.md). Для примеров в следующих главах начните с пустой базы и выполните блок `WRITE` один раз через **Ctrl+Enter**. Сохраните ID из столбцов `a` и `f`. Они понадобятся для [обходов внутри фрагмента](fragments.md).
+[Запустите сервер и Workspace](getting-started.md). Для примеров в следующих главах начните с пустой базы и выполните блок `WRITE` один раз через **Ctrl+Enter**. Сохраните ID из столбцов `a` и `route`. Они понадобятся для [обходов внутри фрагмента](fragments.md).
 
 ```text
 WRITE {
@@ -37,14 +39,13 @@ WRITE {
   CREATE NODE AS b SET b.name = 'Казань';
   CREATE EDGE FROM a TO b AS route SET route.name = 'Экспресс';
 
-  CREATE NODE AS m SET m.name = 'Нижний Новгород';
-  CREATE EDGE FROM a TO m AS firstLeg SET firstLeg.hours = 4;
-  CREATE EDGE FROM m TO b AS lastLeg SET lastLeg.hours = 6;
+  CREATE NODE IN route AS m SET m.name = 'Нижний Новгород';
+  CREATE EDGE FROM a TO m IN route AS firstLeg SET firstLeg.hours = 4;
+  CREATE EDGE FROM m TO b IN route AS lastLeg SET lastLeg.hours = 6;
 
-  CREATE FRAGMENT FOR route AS f;
-  ADD a TO f; ADD m TO f; ADD b TO f;
-  ADD firstLeg TO f; ADD lastLeg TO f;
-  RETURN a, route, b, f
+  ADD [route] >> (a);
+  ADD [route] >> (b);
+  RETURN a, m, b, route, firstLeg, lastLeg
 }
 ```
 
@@ -52,7 +53,7 @@ WRITE {
 
 ```text
 FROM EDGE AS r WHERE r.name = 'Экспресс'
-MATCH MEMBER m IN FRAGMENT FRAGMENT(r._fragment)
+MATCH [r] >> [m]
 WHERE m.hours IS NOT NULL
 RETURN SUM(int(m.hours)) AS hours
 ```
@@ -68,7 +69,7 @@ RETURN SUM(int(m.hours)) AS hours
 | Прямой состав фрагмента | Три города и два участка, всего пять объектов |
 | Путь внутри фрагмента | Только через Нижний Новгород. Само ребро «Экспресс» в состав не включено |
 
-`CREATE FRAGMENT FOR route AS f` задаёт владение. Вызовы `ADD` задают состав. Если пропустить `ADD m TO f`, оба участка останутся участниками, но обход внутри фрагмента остановится перед Нижним Новгородом. Простое чтение ребра по ID всё ещё вернёт оба конца.
+`IN route` создаёт объект внутри маршрута, а `ADD` включает существующий город. Чтобы пройти от города к маршруту, используйте `MATCH (a) << [r]`. См. [перенос между уровнями](nesting.md).
 
 ## Идентификаторы и свойства
 

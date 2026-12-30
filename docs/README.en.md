@@ -4,6 +4,8 @@
 
 ## First steps
 
+- [Find and move a node inside an edge](nesting.en.md). Run a write and check the depth before and after the move.
+- [Import a product by key without duplicates](property-keys.en.md).
 - **With sample data.** [Start the demo and Workspace](payment.en.md). Follow two paths from the API to the bank, inspect payment verification and find the fragments that share the bank.
 - **In Workspace.** [Manage connections and tabs](workspace.en.md#connections-and-tabs), inspect shared members, and plot selected rows in a graph.
 - **With your own database.** [Run from source or Docker](getting-started.en.md). In an empty database run the [route model](model.en.md#create-a-route-in-one-transaction) write once. Expand Express in [Workspace](workspace.en.md) to compare [adjacency, ownership and membership](model.en.md).
@@ -46,6 +48,8 @@ MetagraphDB 6.0.0 supports **MDB Query 0.13**. The MetagraphDB 5.6.1 release sup
 [EBNF grammar](metagraph-query.en.ebnf) · [Language specification](query-contract.en.md)
 
 ## Integration and operations
+
+[Upgrade from 5.6.1 and verify rollback](upgrade-6.en.md).
 
 - [gRPC API](grpc.en.md) covers methods, grpcurl, parameter types and decoding.
 - [Configuration](configuration.en.md) covers YAML, environment variables, ports, storage and limits.
