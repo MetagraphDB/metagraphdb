@@ -48,6 +48,15 @@ func TestNestingReadAdmission(t *testing.T) {
 		run("FROM NODE('node-3:1') AS n MATCH (n) <<{3} (a) RETURN a._id") != 1 {
 		t.Fatal("short read lost result")
 	}
+	if s.shortMembers.slots == nil || len(s.shortMembers.slots) != 0 {
+		t.Fatal("short expansion did not use and release its own slot")
+	}
+	for len(s.shortMembers.slots) < cap(s.shortMembers.slots) {
+		if err := s.shortMembers.acquire(ctx, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A write can complete with both queues occupied.
 	run("WRITE { LET p=EDGE('edge-1:1'); LET r=EDGE('edge-2:1'); LET b=NODE('node-2:1'); MOVE [p] >> [r] TO (b); }")
 	if s.writers.Load() != 1 {
 		t.Fatal("unbalanced writer counter")
@@ -61,6 +70,12 @@ func TestNestingReadAdmission(t *testing.T) {
 		t.Fatal("leaked read slot")
 	}
 	s.writers.Add(-1)
+	if run(down+" LIMIT 1") != 0 {
+		t.Fatal("uncontended short read used stale snapshot")
+	}
+	for len(s.shortMembers.slots) > 0 {
+		s.shortMembers.release()
+	}
 	for len(s.members.slots) > 0 {
 		s.members.release()
 	}

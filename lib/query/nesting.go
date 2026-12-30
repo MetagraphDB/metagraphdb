@@ -123,32 +123,40 @@ func (f *FixedPattern) hasNesting() bool {
 	return false
 }
 
-// ScansMembers identifies downward MATCH expansions which can consume a full
-// membership list. It is a scheduling hint only, never a cardinality promise.
-func (p *Plan) ScansMembers() bool {
+// MemberRead describes the expected work of downward MATCH expansions.
+// It is a scheduling hint only, never a cardinality promise.
+type MemberRead uint8
+
+const (
+	NoMemberRead MemberRead = iota
+	ShortMemberRead
+	FullMemberRead
+)
+
+// MemberRead returns the heaviest expansion in the request. Each CALL or
+// blocking WITH has its own streaming window. Acquire once at the outer Query.
+func (p *Plan) MemberRead() MemberRead {
 	if p == nil || p.explain || p.write != nil {
-		return false
+		return NoMemberRead
 	}
+	result := p.WithInput().MemberRead()
 	for _, op := range p.sets {
-		if op.Right.ScansMembers() {
-			return true
-		}
+		result = max(result, op.Right.MemberRead())
 	}
-	if p.WithInput().ScansMembers() {
-		return true
-	}
-	// A small streaming window normally stops before processing a wide layer.
-	// Sorting and aggregation still require the whole input.
-	short := p.hasLimit && p.limit <= 32 && p.offset <= 32-p.limit && !p.HasOrder() && !p.aggregate
-	if !short && p.match.Fixed.scansMembers() {
-		return true
-	}
+	scans := p.match.Fixed.scansMembers()
 	for _, stage := range p.stages {
-		if stage.Call.ScansMembers() || (!short && stage.Pattern.scansMembers()) {
-			return true
-		}
+		result = max(result, stage.Call.MemberRead())
+		scans = scans || stage.Pattern.scansMembers()
 	}
-	return false
+	if !scans {
+		return result
+	}
+	// Small streaming windows usually stop early. Sorting and aggregation
+	// still require the whole input, even with LIMIT 1.
+	if p.hasLimit && p.limit <= 32 && p.offset <= 32-p.limit && !p.HasOrder() && !p.aggregate {
+		return max(result, ShortMemberRead)
+	}
+	return FullMemberRead
 }
 
 func (p *FixedPattern) scansMembers() bool {

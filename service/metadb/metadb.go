@@ -9,9 +9,10 @@ import (
 
 type MetaDBService struct {
 	pb.UnimplementedMetagraphDBServer
-	writers atomic.Int64
-	points  pointReads
-	members readSlots
-	access  *accessController
-	Mdb     *db.MetagraphDb
+	writers      atomic.Int64
+	points       pointReads
+	members      readSlots
+	shortMembers readSlots
+	access       *accessController
+	Mdb          *db.MetagraphDb
 }
