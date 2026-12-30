@@ -34,7 +34,10 @@ for extra in ("controls.jsonl", "repeat/runs.jsonl", "fixed/runs.jsonl"):
         runs.extend(load(extra))
 NAMES = {key: name for key, name in NAMES.items() if any(r["Case"] == key for r in runs)}
 paired = "Variant" in runs[0]
-if paired:
+timed = [r for r in runs if r.get("WriteStages")]
+if not (DATA / "alloc.jsonl").exists():
+    alloc = []
+elif paired:
     alloc = [dict(r, Variant=variant)
              for variant, name in (("before", "before-alloc.jsonl"), ("after", "alloc.jsonl"))
              for r in load(name) if r["New"]]
@@ -104,6 +107,8 @@ def memory():
         rate = pair(case, lambda r: r["Bytes"]/2**20/r["Elapsed"])
         rows.append([name, duo(rss, 1), duo(heap, 1), duo(rate, 1), duo(gc, 1)])
     table(["Сценарий", "Пик RSS, МиБ", "Пик кучи, МиБ", "Аллокации, МиБ/с", "GC/с"], rows)
+    if not alloc:
+        return
     print("\n## Аллокации изолированной операции\n")
     rows = []
     for case, name in NAMES.items():
@@ -114,6 +119,24 @@ def memory():
         work = pair(case, lambda r: r["Work"], alloc)
         rows.append([name, duo(size, 1), diff(size), duo(objs), duo(work) if work[0] else "—"])
     table(["Операция", "КиБ на запрос", "Δ байтов", "Объектов на запрос", "Работа по PROFILE"], rows)
+
+
+def timing():
+    print("\n## Время публикации и планировщик\n")
+    print("Только прогоны с `--timing`. Все задержки приведены в мс. "
+          "Допуск входит в публикацию. Перцентили отдельных фаз не складываются. "
+          "Для планировщика указана верхняя граница интервала p99 по всему процессу.\n")
+    rows = []
+    for case, name in NAMES.items():
+        if not any(r["Case"] == case for r in timed):
+            continue
+        def phase(key):
+            return duo(pair(case, lambda r: r["WriteStages"][key + "P99us"] / 1000, timed), 2)
+        sched = duo(pair(case, lambda r: r["SchedulerP99UpperUs"] / 1000, timed), 2)
+        retries = duo(sum(v) for v in values(case, lambda r: r["WriteStages"]["Retries"], timed))
+        rows.append([name, phase("Execute"), phase("Publication"), phase("Admission"),
+                     phase("CommitWait"), sched, retries])
+    table(["Сценарий", "Исполнение", "Публикация", "Допуск", "CommitWait", "Планировщик", "Повторы записи"], rows)
 
 
 def spread():
@@ -134,7 +157,10 @@ def spread():
 
 if __name__ == "__main__":
     print("# Измерения MDB Query 0.13\n")
-    if paired:
+    if timed:
+        print("Слева исходная версия, справа версия с ограничением одновременных обходов. "
+              "Показаны медианы прогонов. [Методика и выводы](balance.md)\n")
+    elif paired:
         print("Слева до оптимизаций, справа после. Обе версии используют операторы вложенности. "
               "Показаны медианы прогонов. [Методика и выводы](p0.md)\n")
     else:
@@ -147,5 +173,7 @@ if __name__ == "__main__":
     speed("Write")
     print("\n## Память процесса под нагрузкой\n")
     memory()
+    if timed:
+        timing()
     print("\n## Диапазон p99 и суммарное число успешных операций по всем повторам\n")
     spread()

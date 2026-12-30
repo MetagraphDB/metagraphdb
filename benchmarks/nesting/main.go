@@ -16,30 +16,33 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"metagraph-db/lib/storage"
 	"metagraph-db/service/metadb"
 )
 
 var (
-	ctx       = context.Background()
-	path      = flag.String("path", "", "new seed directory or disposable copy of a seed")
-	layout    = flag.String("layout", "blocks", "Pebble layout")
-	roots     = flag.Int("roots", 512, "number of trees")
-	mode      = flag.String("mode", "mix", "seed, check, alloc, mix, hot, move, first, direct, up, edges, wide or tree")
-	readers   = flag.Int("readers", 16, "read goroutines")
-	writers   = flag.Int("writers", 4, "MOVE goroutines")
-	newRead   = flag.Bool("newread", false, "use nesting operators for reads")
-	newWrite  = flag.Bool("newwrite", false, "MOVE by owner")
-	duration  = flag.Duration("duration", 3*time.Second, "timed interval")
-	warm      = flag.Duration("warm", 600*time.Millisecond, "warmup")
-	writeRate = flag.Int("wrate", 0, "scheduled total write attempts per second, zero for saturation")
-	readRate  = flag.Int("rrate", 0, "scheduled total reads per second, zero for saturation")
-	round     = flag.Int("round", 0, "replicate number")
+	ctx         = context.Background()
+	path        = flag.String("path", "", "new seed directory or disposable copy of a seed")
+	layout      = flag.String("layout", "blocks", "Pebble layout")
+	roots       = flag.Int("roots", 512, "number of trees")
+	mode        = flag.String("mode", "mix", "seed, check, alloc, mix, hot, move, first, direct, up, edges, wide or tree")
+	readers     = flag.Int("readers", 16, "read goroutines")
+	writers     = flag.Int("writers", 4, "MOVE goroutines")
+	newRead     = flag.Bool("newread", false, "use nesting operators for reads")
+	newWrite    = flag.Bool("newwrite", false, "MOVE by owner")
+	duration    = flag.Duration("duration", 3*time.Second, "timed interval")
+	warm        = flag.Duration("warm", 600*time.Millisecond, "warmup")
+	writeRate   = flag.Int("wrate", 0, "scheduled total write attempts per second, zero for saturation")
+	readRate    = flag.Int("rrate", 0, "scheduled total reads per second, zero for saturation")
+	timedWrites = flag.Bool("timing", false, "collect storage stage timings and Go scheduler histogram")
+	round       = flag.Int("round", 0, "replicate number")
 )
 
 type worker struct {
 	reads       []request
 	moves       [2]request
 	times       []int64
+	phases      []storage.WriteTiming
 	failures    int
 	write, back bool
 	i, k        int
@@ -106,6 +109,12 @@ func run(s *metadb.MetaDBService, ws []*worker, d time.Duration) time.Duration {
 			defer done.Done()
 			w.failures = 0
 			w.times = w.times[:0]
+			w.phases = w.phases[:0]
+			requestCtx := ctx
+			var timing *storage.WriteTiming
+			if *timedWrites && w.write {
+				requestCtx, timing = storage.WithWriteTiming(ctx)
+			}
 			rate, n, index := *readRate, *readers, j
 			if w.write {
 				rate, n, index = *writeRate, *writers, j-*readers
@@ -134,8 +143,11 @@ func run(s *metadb.MetaDBService, ws []*worker, d time.Duration) time.Duration {
 				} else {
 					r = w.reads[seq%len(w.reads)]
 				}
+				if timing != nil {
+					*timing = storage.WriteTiming{}
+				}
 				t := time.Now()
-				res, err := s.Query(ctx, r.q)
+				res, err := s.Query(requestCtx, r.q)
 				elapsed := time.Since(t).Nanoseconds()
 				if err != nil {
 					if w.write && status.Code(err) == codes.Aborted {
@@ -146,6 +158,9 @@ func run(s *metadb.MetaDBService, ws []*worker, d time.Duration) time.Duration {
 				}
 				if w.write {
 					w.back = !w.back
+					if timing != nil {
+						w.phases = append(w.phases, *timing)
+					}
 				} else if !r.check(res.GetRows().GetRows()) {
 					panic("inconsistent read: " + r.q.Text)
 				}
@@ -246,9 +261,11 @@ func main() {
 	ready, stop, peak := make(chan struct{}), make(chan struct{}), make(chan memory, 1)
 	go monitor(ready, stop, peak)
 	<-ready
+	schedBefore := scheduler()
 	runtime.ReadMemStats(&a)
 	elapsed := run(s, ws, *duration)
 	runtime.ReadMemStats(&b)
+	schedAfter := scheduler()
 	close(stop)
 	high := <-peak
 	for _, w := range ws {
@@ -257,9 +274,14 @@ func main() {
 		}
 	}
 	read, write := summarize(ws, false, elapsed), summarize(ws, true, elapsed)
-	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
+	row := map[string]any{
 		"Mode": *mode, "Round": *round, "Roots": *roots, "Readers": *readers, "Writers": *writers, "ReadRate": *readRate, "WriteRate": *writeRate,
 		"NewRead": *newRead, "NewWrite": *newWrite, "Elapsed": elapsed.Seconds(), "Read": read, "Write": write,
 		"Base": baseline, "Peak": high, "Bytes": b.TotalAlloc - a.TotalAlloc, "Objects": b.Mallocs - a.Mallocs, "GC": b.NumGC - a.NumGC,
-	}))
+	}
+	if *timedWrites {
+		row["WriteStages"] = stages(ws)
+		row["SchedulerP99UpperUs"] = schedulerP99(schedBefore, schedAfter)
+	}
+	must(json.NewEncoder(os.Stdout).Encode(row))
 }

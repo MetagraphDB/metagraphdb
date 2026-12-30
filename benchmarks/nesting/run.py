@@ -41,6 +41,7 @@ def main():
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--alloc", action="store_true")
+    parser.add_argument("--timing", action="store_true", help="collect writer and runtime scheduling diagnostics")
     parser.add_argument("--before", type=Path,
                         help="compare two binaries, using nesting syntax in both")
     args = parser.parse_args()
@@ -77,6 +78,8 @@ def main():
                                 "-writers", nw, "-duration", f"{seconds}s",
                                 "-rrate", rr, "-wrate", wr,
                             ]
+                            if args.timing:
+                                flags.append("-timing")
                             if v or args.before:
                                 flags.append("-newread")
                                 if name != "samewrite":
