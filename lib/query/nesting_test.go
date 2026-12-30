@@ -62,3 +62,36 @@ func TestNestingCompiler(t *testing.T) {
 		}
 	}
 }
+
+func TestNestingScanHint(t *testing.T) {
+	const source = "FROM NODE('node-1:1') AS a "
+	const scan = source + "MATCH (a) >> (n) RETURN n._id AS id"
+	for _, tc := range []struct {
+		text  string
+		scans bool
+	}{
+		{scan, true},
+		{scan + " LIMIT 1", false},
+		{scan + " ORDER BY id LIMIT 1", true},
+		{source + "MATCH (a) >>{1,3} (n) RETURN COUNT(*) AS c LIMIT 1", true},
+		{source + "OPTIONAL MATCH (a) >> [e] RETURN e._id", true},
+		{source + "MATCH (a) << [e] MATCH [e] >> (n) RETURN n._id", true},
+		{source + "MATCH (a) <<{1,3} (n) RETURN n._id", false},
+		{source + "MATCH (a) >>{0} (n) RETURN n._id", false},
+		{source + "MATCH (a)-[e]->(n), (a) >> (n) RETURN n._id", false},
+		{source + "WHERE EXISTS { MATCH (a) >> (x) } RETURN a._id", false},
+		{source + "CALL { FROM NODE AS b MATCH (b) >> (n) RETURN COUNT(*) AS c } RETURN c LIMIT 1", true},
+		{source + "RETURN a._id AS id UNION ALL " + scan, true},
+		{"EXPLAIN " + scan, false},
+		{"WRITE { LET a=NODE('node-1:1'); MATCH (a) >> (x) UPDATE x SET hits=1; }", false},
+	} {
+		p, err := query.Compile(tc.text, nil)
+		if err != nil {
+			t.Errorf("%s: %v", tc.text, err)
+			continue
+		}
+		if p.ScansMembers() != tc.scans {
+			t.Errorf("%s: want scans=%v", tc.text, tc.scans)
+		}
+	}
+}

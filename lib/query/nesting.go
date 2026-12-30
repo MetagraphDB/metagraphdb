@@ -122,3 +122,43 @@ func (f *FixedPattern) hasNesting() bool {
 	}
 	return false
 }
+
+// ScansMembers identifies downward MATCH expansions which can consume a full
+// membership list. It is a scheduling hint only, never a cardinality promise.
+func (p *Plan) ScansMembers() bool {
+	if p == nil || p.explain || p.write != nil {
+		return false
+	}
+	for _, op := range p.sets {
+		if op.Right.ScansMembers() {
+			return true
+		}
+	}
+	if p.WithInput().ScansMembers() {
+		return true
+	}
+	// A small streaming window normally stops before processing a wide layer.
+	// Sorting and aggregation still require the whole input.
+	short := p.hasLimit && p.limit <= 32 && p.offset <= 32-p.limit && !p.HasOrder() && !p.aggregate
+	if !short && p.match.Fixed.scansMembers() {
+		return true
+	}
+	for _, stage := range p.stages {
+		if stage.Call.ScansMembers() || (!short && stage.Pattern.scansMembers()) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *FixedPattern) scansMembers() bool {
+	if p == nil {
+		return false
+	}
+	for _, step := range p.steps {
+		if n := step.Nesting; n != nil && !n.Up && n.Max > 0 && (step.NewTarget || n.Max > 1) {
+			return true
+		}
+	}
+	return false
+}

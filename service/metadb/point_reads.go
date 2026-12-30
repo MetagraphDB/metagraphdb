@@ -12,14 +12,16 @@ import (
 	"metagraph-db/lib/query"
 )
 
-// Repeated short reads can saturate all runnable processors while Pebble
-// publishes a group. Limit just these executions during concurrent writes.
-// Scans, catalog operations and causal waits never take a slot.
+// Keep point reads and long expansions in separate queues so a cheap
+// projection never has to wait for an entire BFS to finish.
+type readSlots struct {
+	once  sync.Once
+	slots chan struct{}
+}
+
 type pointReads struct {
-	writers atomic.Int64
-	once    sync.Once
-	slots   chan struct{}
-	plans   [256]atomic.Pointer[pointPlan]
+	readSlots
+	plans [256]atomic.Pointer[pointPlan]
 }
 
 type pointPlan struct {
@@ -49,7 +51,11 @@ func (r *pointReads) remember(text string, limits config.QueryLimits, plan *quer
 }
 
 func (r *pointReads) acquire(ctx context.Context) error {
-	r.once.Do(func() { r.slots = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2)) })
+	return r.readSlots.acquire(ctx, 2)
+}
+
+func (r *readSlots) acquire(ctx context.Context, processorsPerSlot int) error {
+	r.once.Do(func() { r.slots = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/processorsPerSlot)) })
 	select {
 	case r.slots <- struct{}{}:
 		return nil
@@ -58,4 +64,4 @@ func (r *pointReads) acquire(ctx context.Context) error {
 	}
 }
 
-func (r *pointReads) release() { <-r.slots }
+func (r *readSlots) release() { <-r.slots }
