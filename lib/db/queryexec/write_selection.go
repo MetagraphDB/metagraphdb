@@ -49,10 +49,10 @@ func writeBinding(id graphid.GraphID) value {
 // Pebble protects a namespace scan and each dependent read until commit.
 // Materialize unique targets before mutating any of them. On a lock conflict
 // executeWritePlan retries selection on a fresh batch and the remaining budget.
-func (e *execution) selectWriteIDs(sel *query.WriteSelection, budget *writeBudget, exclusive bool) ([]graphid.GraphID, error) {
+func (e *execution) selectWriteIDs(sel *query.WriteSelection, slots bindings, budget *writeBudget, exclusive bool) ([]graphid.GraphID, error) {
 	if e.guard != nil && e.view == nil {
 		var ids []graphid.GraphID
-		err := e.projected(func() error { var err error; ids, err = e.selectWriteIDs(sel, budget, exclusive); return err })
+		err := e.projected(func() error { var err error; ids, err = e.selectWriteIDs(sel, slots, budget, exclusive); return err })
 		return ids, err
 	}
 	seen := make(map[graphid.GraphID]bool)
@@ -73,7 +73,7 @@ func (e *execution) selectWriteIDs(sel *query.WriteSelection, budget *writeBudge
 		ids = append(ids, id)
 		return nil
 	}
-	err := e.db.VisitQueryEntities(sel.Source, func(id graphid.GraphID) error {
+	expand := func(id graphid.GraphID) error {
 		if err := e.charge(); err != nil {
 			return err
 		}
@@ -82,7 +82,18 @@ func (e *execution) selectWriteIDs(sel *query.WriteSelection, budget *writeBudge
 			return e.fixedMatches(row, nil, sel.Pattern, visit)
 		}
 		return visit(row)
-	})
+	}
+	var err error
+	if sel.Seed != nil {
+		anchor := slots[sel.Seed.Slot]
+		start, seekErr := e.seek(anchor.GraphID, anchor.Type)
+		if seekErr != nil || start.Null {
+			return nil, seekErr
+		}
+		err = expand(start.GraphID)
+	} else {
+		err = e.db.VisitQueryEntities(sel.Source, expand)
+	}
 	if err != nil {
 		return nil, classifyReadError(err)
 	}
@@ -117,7 +128,7 @@ func (e *execution) addWriteMember(fragment, member graphid.GraphID, budget *wri
 	return membershipWriteError(add.Execute(e.db, e.ctx))
 }
 
-func (e *execution) createWriteFragment(id graphid.GraphID, step query.WriteStep, budget *writeBudget) (graphid.GraphID, error) {
+func (e *execution) createWriteFragment(id graphid.GraphID, step query.WriteStep, slots bindings, budget *writeBudget) (graphid.GraphID, error) {
 	var zero graphid.GraphID
 	owner, err := e.fetchMetaEntity(id)
 	if err != nil {
@@ -138,7 +149,7 @@ func (e *execution) createWriteFragment(id graphid.GraphID, step query.WriteStep
 	}
 	members := step.MemberIDs()
 	if step.Selection != nil {
-		members, err = e.selectWriteIDs(step.Selection, budget, false)
+		members, err = e.selectWriteIDs(step.Selection, slots, budget, false)
 		if err != nil {
 			return zero, err
 		}
@@ -191,7 +202,7 @@ func (e *execution) copyEntity(id graphid.GraphID, step query.WriteStep, resolve
 		if err := e.requireWriteEntity(id); err != nil {
 			return zero, err
 		}
-		clone, err := e.createWriteFragment(resolve(step.Other), step, budget)
+		clone, err := e.createWriteFragment(resolve(step.Other), step, nil, budget)
 		if err != nil {
 			return zero, err
 		}
@@ -352,4 +363,42 @@ func (e *execution) mergeEntity(step query.WriteStep, slots bindings, resolve fu
 	}
 	e.rememberMergeCandidate(key, owner.GraphId())
 	return owner, nil
+}
+
+// Resolve the owner's structure only after guardStep has checked expand,
+// include/exclude and member access. The owner record is locked through
+// commit, including the first assignment of a fragment.
+func (e *execution) membershipFragment(id gid, add bool, budget *writeBudget) (gid, error) {
+	owner, err := e.fetchMetaEntity(id)
+	if err != nil {
+		return gid{}, writeTargetError(err)
+	}
+	if f := owner.GetAssignedFragmentId(); !f.Undefined() {
+		fragment, err := e.requiredFragment(f)
+		if err != nil {
+			return gid{}, err
+		}
+		if fragment.GetAssignedEntityId() != id {
+			return gid{}, ErrData
+		}
+		return f, nil
+	}
+	if !add {
+		return gid{}, nil
+	}
+	if !e.check(id, "alter_structure", "") {
+		return gid{}, sec.Denied
+	}
+	if err := budget.step(e); err != nil {
+		return gid{}, err
+	}
+	if err := e.charge(); err != nil {
+		return gid{}, err
+	}
+	cmd := commands.CreateFragment{AssignToEntity: owner, AssignToEntityId: id}
+	if err := cmd.Execute(e.db, e.ctx); err != nil {
+		return gid{}, err
+	}
+	e.markChanged(id)
+	return cmd.Result.Id, nil
 }

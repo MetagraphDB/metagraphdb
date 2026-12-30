@@ -1,4 +1,4 @@
-# MDB Query 0.12 index
+# MDB Query 0.13 index
 
 [Reference by topic](query.en.md) · [Grammar](metagraph-query.en.ebnf) · [Diagnostics](query-profile.en.md#error-codes) · [Русский](query-index.md)
 
@@ -10,6 +10,7 @@ Each form links to its own rules. For example, `COLLECT(x)` aggregates rows whil
 
 | Syntax | Section |
 |---|---|
+| `>>`, `<<` | [Nesting](fragments.en.md#nesting-operators) · [Writing](write.en.md#writing-nested-objects) |
 | `//`, `'…'`, `\`, `\uXXXX` | [Comments and strings](query.en.md#literals-and-comments) |
 | `$name` | [Query parameter](query-parameters.en.md) |
 | `.`, `_id`, `_from`, `_to`, `_fragment`, `_owner`, `_properties` | [Object fields](read.en.md#system-fields) |
@@ -104,4 +105,4 @@ Each form links to its own rules. For example, `COLLECT(x)` aggregates rows whil
 
 [`YEAR`](query-expressions.en.md#date-and-time)
 
-[Back to top](#mdb-query-012-index) · [All topics](query.en.md)
+[Back to top](#mdb-query-013-index) · [All topics](query.en.md)

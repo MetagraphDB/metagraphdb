@@ -34,7 +34,7 @@ func (m *MetaDBService) Metadata(ctx context.Context, _ *pb.NoOp) (*pb.MetadataR
 	limits := m.queryLimits()
 	return &pb.MetadataResponse{
 		ApiVersion:           2,
-		QueryLanguageVersion: "0.12",
+		QueryLanguageVersion: "0.13",
 		MaxQueryTextBytes:    uint32(limits.TextMaxBytes),
 		MaxQueryResultBytes:  uint32(m.queryResultLimit()),
 		QueryTimeoutMs:       uint32(limits.TimeoutMS),

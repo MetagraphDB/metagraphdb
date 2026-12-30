@@ -21,6 +21,8 @@ const (
 	tokenArrow
 	tokenIncomingArrow
 	tokenLeftArrow
+	tokenDown
+	tokenUp
 	tokenBraceOpen
 	tokenBraceClose
 	tokenInteger
@@ -91,6 +93,10 @@ func (l *lexer) next() token {
 	case '=':
 		return token{kind: tokenEqual, pos: start}
 	case '<':
+		if strings.HasPrefix(l.text[l.pos:], "<") {
+			l.pos++
+			return token{kind: tokenUp, pos: start}
+		}
 		if strings.HasPrefix(l.text[l.pos:], "--") {
 			l.pos += 2
 			return token{kind: tokenIncomingArrow, pos: start}
@@ -109,6 +115,10 @@ func (l *lexer) next() token {
 		}
 		return token{kind: tokenLess, pos: start}
 	case '>':
+		if strings.HasPrefix(l.text[l.pos:], ">") {
+			l.pos++
+			return token{kind: tokenDown, pos: start}
+		}
 		if strings.HasPrefix(l.text[l.pos:], "=") {
 			l.pos++
 			return token{kind: tokenGreaterEqual, pos: start}

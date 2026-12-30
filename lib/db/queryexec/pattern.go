@@ -10,10 +10,10 @@ import (
 )
 
 func (e *execution) fixedMatches(seed bindings, scope *repo.FragmentMembership, plan *query.FixedPattern, yield func(bindings) error) error {
-	return e.fixedMatchesBatched(seed, scope, plan, false, yield)
+	return e.fixedMatchesBatched(seed, scope, plan, matchOptions{}, yield)
 }
 
-func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembership, plan *query.FixedPattern, small bool, yield func(bindings) error) error {
+func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembership, plan *query.FixedPattern, opts matchOptions, yield func(bindings) error) error {
 	start := seed[plan.Anchor]
 	if start.Null {
 		return nil
@@ -47,7 +47,7 @@ func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembe
 	}
 	expansions := make(map[expansionSource]int)
 	for _, step := range steps {
-		if step.NewTarget {
+		if step.NewTarget && step.Nesting == nil && !step.FromEdge {
 			expansions[expansionSource{slot: step.From, incoming: step.Incoming}]++
 		}
 	}
@@ -75,9 +75,51 @@ func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembe
 			step.Edge >= 0 && !step.NewEdge && row[step.Edge].Null {
 			return nil
 		}
+		var endpoint gid
+		if step.FromEdge {
+			if err := e.charge(); err != nil {
+				return err
+			}
+			edge, err := e.db.EdgeRepo.GetByID(row[step.Edge].GraphID)
+			if err != nil {
+				return classifyReadError(err)
+			}
+			a, b := edge.GetFromId(), edge.GetToId()
+			if step.Incoming {
+				a, b = b, a
+			}
+			row[step.From], endpoint = nodeBinding(a), b
+			// Bind the source first so (a)-[e]->(a) also tests a self-loop.
+			if !step.NewTarget && row[step.To].GraphID != b {
+				return nil
+			}
+		}
 		from := row[step.From].GraphID
 		if ok, err := e.matchesPatternFilter(from, step.Branch); err != nil || !ok {
 			return err
+		}
+
+		if step.Nesting != nil {
+			var bound gid
+			if !step.NewTarget {
+				bound = row[step.To].GraphID
+			}
+			return e.nesting(from, bound, step.Nesting, opts.earlyNesting, func(id gid, distance int) error {
+				if step.NewTarget {
+					row[step.To] = writeBinding(id)
+				}
+				if !matchesWhere(depth) {
+					return nil
+				}
+				filter := query.PatternFilter{Type: step.TargetType, Properties: step.Properties}
+				if ok, err := e.matchesPatternFilter(id, filter); err != nil || !ok {
+					return err
+				}
+				if plan.BindDepth && depth == len(steps)-1 {
+					row[len(row)-1] = value{Cell: Cell{Type: query.TYPE_INTEGER, Int64: int64(distance)}}
+				}
+				return expand(depth + 1)
+			})
 		}
 
 		visit := func(raw uint64, target graphid.GraphID) error {
@@ -139,9 +181,12 @@ func (e *execution) fixedMatchesBatched(seed bindings, scope *repo.FragmentMembe
 			return expand(depth + 1)
 		}
 
+		if step.FromEdge {
+			return visit(row[step.Edge].GraphID.Marshall(), endpoint)
+		}
 		if step.NewTarget {
 			if expansions[expansionSource{slot: step.From, incoming: step.Incoming}] < 2 {
-				return e.adjacentBatched(from, step.Incoming, scope, small && len(steps) == 1, visit)
+				return e.adjacentBatched(from, step.Incoming, scope, opts.smallBatch && len(steps) == 1, visit)
 			}
 			key := adjacency{node: from, incoming: step.Incoming}
 			if edges, ok := expanded[key]; ok {

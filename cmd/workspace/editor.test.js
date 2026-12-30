@@ -136,3 +136,16 @@ test("statement execution respects quoted semicolons, comments and WRITE blocks"
   );
   assert.equal(statementAt(text, text.length).trim(), "SHOW SCHEMA");
 });
+
+test("nesting operators respect the server version, literals and comments", () => {
+  const { supportsNesting } = require("./web/editor.js");
+  for (const version of ["0.12", "0.9", undefined]) assert.equal(supportsNesting(version), false);
+  for (const version of ["0.13", "0.14", "1.0"]) assert.equal(supportsNesting(version), true);
+  const input = "MATCH [payment] ";
+  assert.deepEqual(querySuggestions(input, input.length).words.slice(0, 2), [">>", "<<"]);
+  assert.ok(!querySuggestions(input, input.length, false).words.includes(">>"));
+  assert.equal(
+    queryMarkup("[a] >> (n) << [b] '>>' // <<", (s) => s.replaceAll("<", "&lt;").replaceAll(">", "&gt;")),
+    "[a] <b>&gt;&gt;</b> (n) <b>&lt;&lt;</b> [b] <i>'&gt;&gt;'</i> <i>// &lt;&lt;</i>",
+  );
+});

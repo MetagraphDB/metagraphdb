@@ -28,7 +28,7 @@ hop     = ( "-->" | "<--" | "-" edge "->" | "<-" edge "-" ) node
 edge    = "[" [ name ] [ ":" type ] [ map ] "]"
 ```
 
-The first node of a regular `MATCH` must already be bound. Immediately after `FROM NODE AS a` or `FROM TYPE(City) AS a`, start with `(a)`. A later stage can start from any node in scope, such as one bound by `MATCH MEMBER NODE`. A standalone `MATCH` requires a type for its starting node. In a pattern with no hops, the node must have a type or a property map.
+Start with a bound node, or use `(a)-[e]->(b)` to read both endpoints of a bound edge. Use `[e] >> (x)` for [members of that edge](fragments.en.md#nesting-operators). Immediately after `FROM NODE AS a` or `FROM TYPE(City) AS a`, start with `(a)`. A later stage can start from any node in scope, such as one bound by `MATCH MEMBER NODE`. A standalone `MATCH` requires a type for its starting node. In a pattern with no hops, the node must have a type or a property map.
 
 | Form | Direction relative to `a` | New names if only `a` is bound |
 |---|---|---|
@@ -167,7 +167,7 @@ RETURN a.name ORDER BY a.name
 
 In a `WHERE` condition, `EXISTS { MATCH … }` becomes true on the first match. It keeps a single copy of the outer row. `NOT EXISTS` is true when no match passes the filter. Inner variables are local to the block, and outer variables are accessible by name.
 
-In a fixed-length pattern, the first node must already be bound. You can also use [fragment patterns](fragments.en.md). The block has no `RETURN` of its own. Nested `MATCH` is unavailable in `HAVING`. Use [EXISTS with IN FRAGMENT](query-fragment-patterns.en.md) to search within a fragment, or [EXISTS with FROM and RETURN](query-subqueries.en.md) for an arbitrary read query with its own source.
+A fixed pattern requires a bound node or edge. You can also use [fragment patterns](fragments.en.md). The block has no `RETURN` of its own. Nested `MATCH` is unavailable in `HAVING`. Use [EXISTS with IN FRAGMENT](query-fragment-patterns.en.md) to search within a fragment, or [EXISTS with FROM and RETURN](query-subqueries.en.md) for an arbitrary read query with its own source.
 
 ```text
 FROM NODE AS a

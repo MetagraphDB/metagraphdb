@@ -48,7 +48,7 @@ Run `FROM METAGRAPH AS x RETURN x` in Workspace. Inside **Shop**, find the **pay
 
 ```text
 FROM EDGE AS payment WHERE payment.name = 'payment'
-MATCH MEMBER EDGE step IN FRAGMENT FRAGMENT_BY_ID(payment._fragment)
+MATCH [payment] >> [step]
 RETURN payment.latency_ms AS payment_ms,
        step.name AS operation, step.latency_ms AS step_ms
 ```
@@ -57,7 +57,7 @@ RETURN payment.latency_ms AS payment_ms,
 | ---: | --- | ---: |
 | 84 | verify | 41 |
 
-`payment._fragment` identifies the payment graph. `MATCH MEMBER EDGE` selects its edges. The latency values come from the [sample data](../cmd/workspace/demo/demo.en.mdb).
+In MDB Query 0.13, `[payment] >> [step]` selects edges directly inside the payment edge. The latency values come from the [sample data](../cmd/workspace/demo/demo.en.mdb).
 
 ## Bank membership
 
@@ -65,8 +65,12 @@ Which graphs contain the bank?
 
 ```text
 FROM NODE AS bank WHERE bank.name = 'Bank'
-MATCH FRAGMENT f CONTAINING bank DIRECTLY
-RETURN f._owner AS owner, bank._id AS bank_id
+MATCH (bank) << (shop)
+RETURN shop._id AS owner, bank._id AS bank_id
+UNION ALL
+FROM NODE AS bank WHERE bank.name = 'Bank'
+MATCH (bank) << [payment]
+RETURN payment._id AS owner, bank._id AS bank_id
 ```
 
 Both rows have the same `bank_id`. The two owners are the shop node and the payment edge.

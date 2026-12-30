@@ -94,4 +94,4 @@ go run ./cmd/workspace -connection localhost:8011
 
 ## Участие в проекте
 
-[Как предложить изменение](CONTRIBUTING.md) · [Сообщить об ошибке](https://github.com/MetagraphDB/metagraphdb/issues/new) · [Что нового в 5.6.1](docs/release-5.6.1.md) · [Apache 2.0](LICENSE)
+[Как предложить изменение](CONTRIBUTING.md) · [Сообщить об ошибке](https://github.com/MetagraphDB/metagraphdb/issues/new) · [Что нового в 6.0.0](docs/release-6.0.0.md) · [Apache 2.0](LICENSE)

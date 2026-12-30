@@ -46,7 +46,7 @@ func TestPublicRPCSurface(t *testing.T) {
 	client := pb.NewMetagraphDBClient(conn)
 
 	meta, err := client.Metadata(ctx, &pb.NoOp{})
-	if err != nil || meta.GetApiVersion() != 2 || meta.GetQueryLanguageVersion() != "0.12" ||
+	if err != nil || meta.GetApiVersion() != 2 || meta.GetQueryLanguageVersion() != "0.13" ||
 		meta.GetMaxReadIds() != query.MAX_READ_IDS || meta.GetMaxQueryResultBytes() != queryexec.MAX_RESULT_BYTES ||
 		meta.GetMaxQueryTextBytes() != query.MAX_TEXT_BYTES || meta.GetMaxWriteRows() != query.MAX_WRITE_ROWS || meta.GetQueryTimeoutMs() != 30000 {
 		t.Fatalf("metadata: %v, %v", meta, err)

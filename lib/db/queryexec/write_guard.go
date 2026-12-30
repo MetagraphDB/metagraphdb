@@ -116,6 +116,9 @@ func (e *execution) guardStep(step query.WriteStep, resolve func(query.EntityRef
 	if e.guard == nil {
 		return nil
 	}
+	if step.ByOwner && !e.check(resolve(step.Other), "expand", "") {
+		return sec.Denied
+	}
 	var ok bool
 	switch step.Op {
 	case query.WRITE_CREATE_NODE, query.WRITE_MERGE_NODE:

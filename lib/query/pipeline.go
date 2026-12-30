@@ -217,16 +217,12 @@ func (p *compiler) stages(plan *Plan) error {
 					return err
 				}
 			} else {
-				name, filter, err := p.matchNode()
+				pattern, err := p.boundPattern(width)
 				if err != nil {
 					return err
 				}
-				from, ok := p.fixedBindings[name]
-				if !ok || from.typ != TYPE_NODE {
-					return problem(start, "ожидается связанная вершина")
-				}
-				st.Pattern, _, err = p.fixedPatternFrom(from.slot, width, filter)
-				if err != nil {
+				st.Pattern = pattern
+				if err := p.nestingDepth(pattern); err != nil {
 					return err
 				}
 				width = st.Pattern.BindingCount()

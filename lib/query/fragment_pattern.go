@@ -85,9 +85,12 @@ func (p *compiler) compileFragmentPattern(fragment *Expr, depth int, exists bool
 		return nil, err
 	}
 	if inner.current.kind != tokenBraceClose && !inner.word("WHERE") {
-		pattern, _, err = inner.fixedPatternFrom(slot, pattern.bindings, pattern.Start)
+		pattern, _, err = inner.fixedPatternFrom(inner.fixedBindings[start.text], pattern.bindings, pattern.Start)
 		if err != nil {
 			return nil, err
+		}
+		if pattern.hasNesting() {
+			return nil, problem(inner.current, "вложенность недоступна в области фрагмента")
 		}
 		for _, step := range pattern.steps {
 			if step.From < slots && step.From != slot {

@@ -120,13 +120,27 @@ func (m *MetaDBService) query(ctx context.Context, req *pb.QueryRequest) (_ *pb.
 		return nil, security.Denied
 	}
 	if write {
-		m.points.writers.Add(1)
-		defer m.points.writers.Add(-1)
-	} else if simplePoint && m.points.writers.Load() > 0 {
-		if err := m.points.acquire(ctx); err != nil {
-			return nil, err
+		m.writers.Add(1)
+		defer m.writers.Add(-1)
+	} else if m.writers.Load() > 0 {
+		// Queue before taking a snapshot, after any causal wait. Neither a
+		// writer nor an inner subplan ever needs a slot to make progress.
+		if simplePoint {
+			if err := m.points.acquire(ctx); err != nil {
+				return nil, err
+			}
+			defer m.points.release()
+		} else if kind := plan.MemberRead(); kind != query.NoMemberRead {
+			slots := &m.members
+			if kind == query.ShortMemberRead {
+				slots = &m.shortMembers
+			}
+			stage = "read_admission"
+			if err := slots.acquire(ctx, 1); err != nil {
+				return nil, err
+			}
+			defer slots.release()
 		}
-		defer m.points.release()
 	}
 	response := &pb.QueryResponse{}
 	limit := m.queryResultLimit()

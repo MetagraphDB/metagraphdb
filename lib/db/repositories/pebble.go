@@ -150,9 +150,15 @@ func readMany[T any](ctx context.Context, store *storage.PebbleStore, ids []uint
 
 // VisitMembers streams the membership indexes of an already resolved fragment.
 func (fr *FragmentRepository) VisitMembers(fragment graphid.GraphID, visit func(graphid.GraphID) error) error {
+	return fr.VisitMembersOfKind(fragment, 0, visit)
+}
+
+// VisitMembersOfKind skips the other index when the terminal kind is known.
+// A zero kind streams nodes followed by edges.
+func (fr *FragmentRepository) VisitMembersOfKind(fragment graphid.GraphID, kind graphid.EntityType, visit func(graphid.GraphID) error) error {
 	if db := fr.fragmentStore.DirectDB(); db != nil {
 		return db.WithView(context.Background(), false, func(v *storage.PebbleView) error {
-			return NewPebbleFragmentRepo(v).VisitMembers(fragment, visit)
+			return NewPebbleFragmentRepo(v).VisitMembersOfKind(fragment, kind, visit)
 		})
 	}
 	for _, group := range []struct {
@@ -162,6 +168,9 @@ func (fr *FragmentRepository) VisitMembers(fragment graphid.GraphID, visit func(
 		{fr.nodeMembershipStore, graphid.ENTITY_TYPE_NODE},
 		{fr.edgeMembershipStore, graphid.ENTITY_TYPE_EDGE},
 	} {
+		if kind != 0 && kind != group.kind {
+			continue
+		}
 		err := group.store.VisitMemberIDs(fragment.Marshall(), func(raw uint64) error {
 			id, err := graphid.Unmarshall(raw)
 			if err != nil || id.EntityType != group.kind || id.Marshall() != raw {

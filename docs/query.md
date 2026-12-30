@@ -1,4 +1,4 @@
-# MDB Query 0.12 · Справочник языка
+# MDB Query 0.13 · Справочник языка
 
 [Документация](README.md) · [Указатель команд и функций](query-index.md) · [Грамматика EBNF](metagraph-query.ebnf) · [Контракт языка](query-contract.md) · [English](query.en.md)
 
@@ -17,7 +17,7 @@
 | 07 · [Условия](query-predicates.md) | `WHERE`, сравнения, логика, отсутствие свойства, поиск по строке |
 | 08 · [Шаблоны графа](paths.md) | `MATCH`, направления, повтор имён, типы, карты свойств, `EXISTS`, `COUNT { … }` |
 | 09 · [Пути](query-paths.md) | `WALK`, `ACYCLIC`, `TRAIL`, `CYCLE`, `SHORTEST`, вес, фильтры шага и функции пути |
-| 10 · [Состав и вложенность](fragments.md) | `MEMBER`, `IN FRAGMENT`, `NESTED`, `OCCURRENCE`, `CONTAINING`, глубина |
+| 10 · [Состав и вложенность](fragments.md) | `>>`, `<<`, `MEMBER`, `IN FRAGMENT`, `NESTED`, `OCCURRENCE`, `CONTAINING`, глубина |
 | 11 · [Операции над фрагментами](query-fragments.md) | Границы, `SUBGRAPH`, предки, цепочки, циклы, сравнение и объединение составов |
 | 12 · [Проверки множеств](query-sets.md) | `CONTAINS ALL / ANY / NONE / EXACTLY`, `SUBSET OF`, `INTERSECTS` |
 | 13 · [Шаблон внутри фрагмента](query-fragment-patterns.md) | `CONTAINS PATTERN`, `EXISTS { IN FRAGMENT … }`, транзитивный поиск |
@@ -49,7 +49,7 @@
 
 Примеры чтения используют [граф маршрута](model.md#маршрут-в-одной-транзакции). Для точного совпадения ID запустите [сервер из исходников и Workspace](getting-started.md) с новой базой, `machine_id = 1` и выполните **один** блок создания маршрута из главы о модели. Демобаза содержит другие данные. Для примеров, которые изменяют граф или каталог, следуйте условиям в начале соответствующего раздела.
 
-MetagraphDB 5.6.1 поддерживает MDB Query 0.12. Версию языка сообщает [Metadata](grpc.md). [Команды управления доступом](query-access.md) доступны при включённом RBAC.
+Стрелки вложенности доступны с MetagraphDB 6.0.0 (MDB Query 0.13). MetagraphDB 5.6.1 поддерживает 0.12. Версию языка сообщает [Metadata](grpc.md). [Команды управления доступом](query-access.md) доступны при включённом RBAC.
 
 ## Текст запроса
 

@@ -154,6 +154,7 @@ type EntityRef struct {
 }
 
 type WriteStep struct {
+	ByOwner     bool // Other names the owner instead of a fragment for membership mutations.
 	Op          WriteOp
 	Target      EntityRef
 	Other       EntityRef
@@ -194,6 +195,9 @@ func (p *WritePlan) describe(logical bool, columns []Column) string {
 	ops := make([]string, 0, len(p.steps)+1)
 	for _, step := range p.steps {
 		op := step.Op.String()
+		if step.ByOwner {
+			op += "ByOwner"
+		}
 		if step.EntityType != nil {
 			op += "(" + step.EntityType.Name + ")"
 		}
@@ -431,6 +435,9 @@ func (p *compiler) writeCommand() error {
 			return p.writeTypeMutation(step, WRITE_ADD_TYPE, "TO")
 		}
 		step.Op = WRITE_ADD_MEMBERSHIP
+		if p.writeObjectStart() {
+			return p.writePair(step, false)
+		}
 		step.Target, step.Other, err = p.writeMembership("TO")
 	case "REMOVE":
 		if err := p.ifExists(&step, false); err != nil {
@@ -438,6 +445,10 @@ func (p *compiler) writeCommand() error {
 		}
 		if p.typeMutation("FROM") {
 			return p.writeTypeMutation(step, WRITE_REMOVE_TYPE, "FROM")
+		}
+		if p.writeObjectStart() {
+			step.Op = WRITE_REMOVE_MEMBERSHIP
+			return p.writePair(step, false)
 		}
 		err = p.writeRemove(&step)
 	case "DELETE":
@@ -526,6 +537,13 @@ func (p *compiler) writeCreate(step *WriteStep) error {
 			return err
 		}
 	}
+	var owner EntityRef
+	if p.word("IN") {
+		p.advance()
+		if owner, err = p.writeMetaEntity(); err != nil {
+			return err
+		}
+	}
 	if err = p.writeOutput(step, kind); err != nil {
 		return err
 	}
@@ -540,6 +558,9 @@ func (p *compiler) writeCreate(step *WriteStep) error {
 		if err = p.appendWriteStep(WriteStep{Op: op, Target: target, EntityType: ref.typ, Offset: ref.offset}); err != nil {
 			return err
 		}
+	}
+	if owner.Kind != 0 {
+		return p.appendWriteStep(WriteStep{Op: WRITE_ADD_MEMBERSHIP, ByOwner: true, Other: owner, Target: EntityRef{Kind: kind, Slot: step.OutSlot}, Offset: step.Offset})
 	}
 	return nil
 }
