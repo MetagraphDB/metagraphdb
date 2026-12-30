@@ -12,7 +12,7 @@ permissions:
 jobs:
   test:
     name: Сервер и Workspace
-    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('["self-hosted", "coolify"]') }}
+    runs-on: ${{ github.event_name != 'push' && 'ubuntu-latest' || fromJSON('["self-hosted", "coolify"]') }}
     steps:
       - name: Подготовка раннера Coolify
         if: runner.environment == 'self-hosted'
@@ -70,33 +70,63 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Проверка версии и тега
-        id: tag
+      - name: Проверка версии и тегов
+        id: tags
         env:
           BEFORE: ${{ github.event.before }}
         run: |
           if [[ -n "$BEFORE" ]]; then
-            git diff --name-only "$BEFORE" "$GITHUB_SHA" -- VERSION > "$RUNNER_TEMP/version-change"
+            git diff --name-only "$BEFORE" "$GITHUB_SHA" -- VERSION .github/workflows/ci.yml > "$RUNNER_TEMP/version-change"
             [[ -s "$RUNNER_TEMP/version-change" ]] || exit 0
           fi
           version=$(awk '
             NR == 1 && length($0) <= 128 && /^[0-9]+\.[0-9]+\.[0-9]+(-dev[0-9]+)?$/ { version = $0 }
             END { if (NR != 1 || version == "") exit 1; print version }
           ' VERSION) || { echo "::error::Ожидается версия X.Y.Z или X.Y.Z-devN"; exit 1; }
-          url="https://hub.docker.com/v2/namespaces/daniknik/repositories/metagraph_db/tags/$version"
-          status=$(curl -sS --max-time 30 --retry 2 -o /dev/null -w '%{http_code}' "$url")
-          case "$status" in
-            200) echo "Тег $version уже опубликован." ;;
-            404) echo "image=daniknik/metagraph_db:$version" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::Docker Hub вернул HTTP $status"; exit 1 ;;
-          esac
-      - name: Сборка и отправка образа
-        if: steps.tag.outputs.image != ''
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          for repo in metagraph_db metagraph_workspace; do
+            url="https://hub.docker.com/v2/namespaces/daniknik/repositories/$repo/tags/$version"
+            status=$(curl -sS --max-time 30 --retry 2 -o /dev/null -w '%{http_code}' "$url")
+            case "$status" in
+              200) echo "daniknik/$repo:$version уже опубликован." ;;
+              404) echo "$repo=publish" >> "$GITHUB_OUTPUT" ;;
+              *) echo "::error::Docker Hub вернул HTTP $status для $repo"; exit 1 ;;
+            esac
+          done
+      - name: Сборка обоих образов перед публикацией
+        if: steps.tags.outputs.metagraph_db || steps.tags.outputs.metagraph_workspace
         env:
-          IMAGE: ${{ steps.tag.outputs.image }}
+          VERSION: ${{ steps.tags.outputs.version }}
+        run: |
+          for repo in metagraph_db metagraph_workspace; do
+            file=Dockerfile
+            if [[ "$repo" == metagraph_workspace ]]; then file=cmd/workspace/Dockerfile; fi
+            docker build --file "$file" --tag "daniknik/$repo:$VERSION" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          done
+      - name: Публикация недостающих тегов
+        if: steps.tags.outputs.metagraph_db || steps.tags.outputs.metagraph_workspace
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+          DB: ${{ steps.tags.outputs.metagraph_db }}
+          WORKSPACE: ${{ steps.tags.outputs.metagraph_workspace }}
           DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
         run: |
           : "${DOCKER_HUB_TOKEN:?Добавьте секрет DOCKER_HUB_TOKEN в GitHub Actions.}"
-          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE" .
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-hub"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout >/dev/null' EXIT
           printf '%s' "$DOCKER_HUB_TOKEN" | docker login -u daniknik --password-stdin
-          docker push "$IMAGE"
+          unset DOCKER_HUB_TOKEN
+          if [[ "$WORKSPACE" == publish ]]; then docker push "daniknik/metagraph_workspace:$VERSION"; fi
+          if [[ "$DB" == publish ]]; then docker push "daniknik/metagraph_db:$VERSION"; fi
+      - name: Проверка публичного доступа к обоим образам
+        if: steps.tags.outputs.version
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+        run: |
+          for repo in metagraph_db metagraph_workspace; do
+            docker manifest inspect "daniknik/$repo:$VERSION" >/dev/null
+          done
